@@ -66,7 +66,7 @@ class Alerts {
       width: CARD.width, height: CARD.height,
       x: area.x + area.width - CARD.width - CARD.margin, y: area.y + area.height - CARD.height - CARD.margin,
       frame: false, resizable: false, minimizable: false, maximizable: false, fullscreenable: false,
-      skipTaskbar: true, show: false, backgroundColor: '#ffffff', title: 'Nova narudžba',
+      skipTaskbar: true, show: false, backgroundColor: '#16303f', title: 'Nova narudžba',
       webPreferences: { ...locked, preload: path.join(PAGES, 'preload.js'), backgroundThrottling: false },
     });
     this.card = card;

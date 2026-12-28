@@ -13,10 +13,11 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: pa
 (async () => {
   const data = tempDir();
   const ts = fakeTailscale(data, { state: 'NeedsLogin' });
-  const app = await _electron.launch({
+  const launch = () => _electron.launch({
     executablePath: require('electron'), args: [path.join(__dirname, '..'), '--no-sandbox'],
     env: { ...process.env, BAR_ORDERS_DATA: data, BAR_ORDERS_TAILSCALE: ts.script, BAR_ORDERS_NODE: process.execPath },
   });
+  let app = await launch();
   const win = await app.firstWindow();
   const browser = await chromium.launch();
   win.setDefaultTimeout(8000);
@@ -224,6 +225,18 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: pa
     assert.deepEqual(await win.evaluate(() => window.bar.call('constructor')), { error: 'Nije dopušteno.' });
     assert.equal(await win.evaluate(() => typeof window.require), 'undefined');
     // Phones lose their live connection when the server moves to another address; that is expected.
+    // After a shutdown and restart, the very same QR codes still open the menu
+    const before = saved().tables.map((t) => t.token);
+    const cornerUrl = url('Kut');
+    await app.evaluate(({ app: a }) => a.exit(0)).catch(() => {});
+    app = await launch();
+    await (await app.firstWindow()).waitForSelector('.ticket');
+    assert.deepEqual(saved().tables.map((t) => t.token), before);
+    const back = await (await browser.newContext({ ignoreHTTPSErrors: true })).newPage();
+    await back.goto(cornerUrl);
+    await back.waitForSelector('.item');
+    assert.equal(await back.textContent('#table'), 'Kut');
+
     assert.deepEqual(problems.filter((p) => !p.includes('ERR_INCOMPLETE_CHUNKED_ENCODING')), []);
     console.log('End-to-end run passed');
   } catch (err) {

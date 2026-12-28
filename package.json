@@ -1,7 +1,7 @@
 {
   "name": "bar-orders",
   "productName": "Bar Narudžbe",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "Naručivanje za stolom: gosti naručuju QR kodom, konobar vidi narudžbe na računalu.",
   "author": "Bar Narudžbe",
   "private": true,

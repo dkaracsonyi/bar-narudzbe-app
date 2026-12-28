@@ -272,7 +272,7 @@ ipcMain.handle('bar:call', async (event, action, payload) => {
 function createWindow() {
   win = new BrowserWindow({
     width: 1360, height: 860, minWidth: 960, minHeight: 640,
-    backgroundColor: '#12352d', title: 'Bar Narudžbe',
+    backgroundColor: '#0a1a20', title: 'Bar Narudžbe',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true, sandbox: true, nodeIntegration: false, webviewTag: false,
@@ -299,6 +299,11 @@ function createWindow() {
   });
 }
 
+// As early as possible: otherwise a spelling dictionary is downloaded from Google at every start.
+app.on('session-created', (created) => {
+  created.setSpellCheckerLanguages([]);
+  created.setSpellCheckerEnabled(false);
+});
 app.on('web-contents-created', (_event, contents) => {
   contents.on('will-navigate', (event) => event.preventDefault());
   contents.on('will-attach-webview', (event) => event.preventDefault());
@@ -314,7 +319,6 @@ app.on('window-all-closed', () => app.quit());
 app.whenReady().then(async () => {
   session.defaultSession.setPermissionRequestHandler((_contents, _permission, answer) => answer(false));
   if (app.isPackaged && process.platform !== 'darwin') Menu.setApplicationMenu(null);
-  session.defaultSession.setSpellCheckerEnabled(false); // would download a dictionary
   store = new Store(path.join(app.getPath('userData'), 'bar.json'));
   alerts = new Alerts({ settings: () => store.data.settings, isSeen, openOrders });
   createWindow();
