@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="hr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#12352d">
+<title>Cjenik</title>
+<link rel="stylesheet" href="/assets/app.css">
+</head>
+<body>
+<header class="top"><h1 id="bar"></h1><p id="table"></p></header>
+<p id="banner" class="banner" role="status" hidden></p>
+<nav id="types" class="types" aria-label="Filtriraj po vrsti" hidden></nav>
+<main id="menu"><p class="message">Učitavanje cjenika…</p></main>
+<div id="basket" class="basket" hidden><button id="open-review"><span id="basket-count"></span><span>Pregledaj narudžbu</span><span id="basket-total"></span></button></div>
+
+<dialog id="review" aria-labelledby="review-title">
+  <form id="form" novalidate>
+    <div class="review-head"><h2 id="review-title">Vaša narudžba</h2><button type="button" id="back" class="plain">Natrag na cjenik</button></div>
+    <p id="changed" class="changed" role="status" hidden></p>
+    <ul id="lines"></ul>
+    <p class="total"><span>Ukupno</span><span id="total"></span></p>
+    <label class="field" for="name">Vaše ime</label>
+    <input id="name" maxlength="40" autocomplete="given-name" enterkeyhint="done">
+    <fieldset><legend>Kako ćete platiti?</legend>
+      <label><input type="radio" name="payment" value="cash"><span>Gotovina</span></label>
+      <label><input type="radio" name="payment" value="card"><span>Kartica</span></label>
+    </fieldset>
+    <p class="note">Plaćate konobaru. Ovo mu samo govori treba li ponijeti uređaj za kartice.</p>
+    <p id="error" class="error" role="alert" hidden></p>
+    <button id="send" class="send">Naruči</button>
+  </form>
+</dialog>
+
+<dialog id="sent" aria-labelledby="sent-title">
+  <h2 id="sent-title">Narudžba je poslana</h2>
+  <p id="sent-text"></p>
+  <ul id="sent-lines"></ul>
+  <button id="again" class="send">Natrag na cjenik</button>
+</dialog>
+<noscript><p class="message">Za naručivanje uključite JavaScript u pregledniku.</p></noscript>
+<script src="/assets/money.js"></script>
+<script src="/assets/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="hr">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'self' file:; font-src 'self' file:; img-src data:; base-uri 'none'; form-action 'none'">
+<title>Bar Narudžbe</title>
+<link rel="stylesheet" href="admin.css">
+</head>
+<body>
+<header class="bar">
+  <strong id="bar-name"></strong>
+  <nav role="tablist" aria-label="Odjeljci">
+    <button role="tab" id="tab-orders" data-tab="orders" aria-controls="view-orders">Narudžbe <span id="order-count" hidden></span></button>
+    <button role="tab" id="tab-floor" data-tab="floor" aria-controls="view-floor">Tlocrt</button>
+    <button role="tab" id="tab-menu" data-tab="menu" aria-controls="view-menu">Cjenik</button>
+    <button role="tab" id="tab-settings" data-tab="settings" aria-controls="view-settings">Postavke</button>
+  </nav>
+  <label class="switch"><input type="checkbox" role="switch" id="accepting"><i aria-hidden="true"></i><span id="accepting-text"></span></label>
+</header>
+<div id="notice" class="notice" role="alert" hidden></div>
+<main>
+  <section id="view-orders" role="tabpanel" aria-labelledby="tab-orders" hidden>
+    <div id="rail" class="rail"></div>
+    <div id="orders-empty" class="empty"><h1>Nema narudžbi na čekanju</h1><p id="orders-empty-text"></p></div>
+  </section>
+  <section id="view-floor" role="tabpanel" aria-labelledby="tab-floor" hidden>
+    <div class="floor-main">
+      <div class="tools">
+        <button data-add="round">Dodaj okrugli stol</button>
+        <button data-add="square">Dodaj četvrtasti stol</button>
+        <button data-add="long">Dodaj dugi stol</button>
+        <button data-add="fixture">Dodaj šank ili zid</button>
+        <button class="push" id="save-all">Spremi sve QR kodove</button>
+      </div>
+      <div class="floor-wrap"><svg id="floor" role="group" aria-label="Tlocrt"></svg>
+      <p id="floor-empty" class="floor-hint">Dodajte prvi stol pa ga povucite na mjesto na kojem stoji u baru.</p></div>
+    </div>
+    <aside id="table-panel" class="panel"></aside>
+  </section>
+  <section id="view-menu" role="tabpanel" aria-labelledby="tab-menu" hidden>
+    <div id="types" class="types"></div>
+    <div id="items" class="items"></div>
+  </section>
+  <section id="view-settings" role="tabpanel" aria-labelledby="tab-settings" hidden><div id="settings" class="settings"></div></section>
+</main>
+<dialog id="dialog"></dialog>
+<div id="toast" class="toast" role="status" hidden></div>
+<script src="../shared/money.js"></script>
+<script src="admin.js"></script>
+</body>
+</html>

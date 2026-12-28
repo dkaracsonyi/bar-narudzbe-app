@@ -1,1 +1,67 @@
-# bar-narudzbe-app
+# Bar Narudžbe
+
+Gosti skeniraju QR kod na stolu, biraju iz cjenika i naručuju. Konobar na računalu vidi svaku narudžbu i stol s kojeg je stigla.
+
+## Instalacija (Windows)
+
+1. [Preuzmite instalaciju](https://github.com/dkaracsonyi/bar-narudzbe-app/releases/latest/download/Bar-Narudzbe-instalacija.exe) i pokrenite je. Program nije digitalno potpisan pa Windows prikaže upozorenje: odaberite **Dodatne informacije → Svejedno pokreni**.
+2. U aplikaciji otvorite **Postavke → Preuzmi Tailscale**, instalirajte ga i prijavite se, na primjer Google računom. Besplatan je.
+3. Vratite se u **Postavke** i pritisnite **Uključi internetsko naručivanje**. Ako se otvori stranica Tailscale, potvrdite. Aplikacija zatim sama nastavlja.
+
+To se radi samo jednom. Gosti ne trebaju ništa instalirati ni potvrđivati.
+
+## Prva večer
+
+1. **Tlocrt**: dodajte stolove, povucite ih na mjesto i dajte im imena.
+2. **Cjenik**: dodajte artikle. Na mobitelima se pojavljuju odmah.
+3. **Postavke**: upišite ime bara.
+4. **Tlocrt → Spremi sve QR kodove**: isprintajte PDF i stavite po jedan kod na svaki stol. To napravite na kraju, jer kodovi sadrže internetsku adresu.
+5. Naručite nešto svojim mobitelom, s isključenim Wi-Fijem, da provjerite radi li sve.
+
+## Dobro je znati
+
+- Gosti mogu naručivati samo dok je aplikacija otvorena, a računalo uključeno i spojeno na internet. Narudžbe na čekanju ostaju spremljene i nakon zatvaranja.
+- Novoj internetskoj adresi ponekad treba do 10 minuta da proradi. Postavke pokazuju kad je spremna.
+- Prijava u Tailscale obično istječe nakon 180 dana. Da se to ne dogodi, na [popisu računala](https://login.tailscale.com/admin/machines) za ovo računalo odaberite **Disable key expiry**.
+- Ako se računalo zamijeni, promijenit će se i adresa pa QR kodove treba ponovno isprintati.
+- Bez interneta: **Postavke → Napredno → Samo preko Wi-Fija u baru**. Mobiteli tada prvi put prikažu sigurnosno upozorenje.
+
+## Sigurnost
+
+- **Konobarski dio ne postoji na internetu.** Postoji samo u prozoru aplikacije. Mobitel može pročitati cjenik i poslati narudžbu, i ništa drugo.
+- Veza je uvijek šifrirana (HTTPS). Promet prolazi kroz Tailscale, ali se dešifrira tek na računalu u baru.
+- Kod svakog stola je nasumičan i ne može se pogoditi. Ako netko naručuje pomoću fotografije koda, odaberite **Zamijeni QR kod**.
+- Cijene uvijek dolaze iz cjenika u baru, nikad s mobitela. Broj narudžbi i zahtjeva je ograničen.
+- Imena gostiju brišu se dan nakon što je narudžba gotova.
+
+Nijedan program nije potpuno neprobojan. Tko god može koristiti računalo u baru, može koristiti i konobarski dio, zato zaključavajte zaslon. Tko ima važeći QR kod, može poslati lažnu narudžbu. Redovito ažurirajte Windows.
+
+## Za programere
+
+Potreban je [Node.js](https://nodejs.org) 22 ili noviji.
+
+```bash
+npm install
+```
+
+```bash
+npm start
+```
+
+```bash
+npm test
+```
+
+```bash
+npm run dist
+```
+
+`npm run dist` izrađuje instalaciju u mapi `dist/`. `npm run test:e2e` pokreće pravu aplikaciju i simulirani mobitel; potreban je Playwright.
+
+| Datoteka | Uloga |
+| --- | --- |
+| `src/main/server.js` | Jedini dio koji mobiteli mogu dosegnuti |
+| `src/main/store.js` | Podaci i pravila |
+| `src/main/tunnel.js` | Internetska adresa (Tailscale Funnel) |
+| `src/main/main.js` | Prozor i radnje konobara |
+| `src/admin`, `src/customer` | Sučelje za konobara i goste |

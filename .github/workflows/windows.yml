@@ -1,0 +1,83 @@
+name: Windows
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - name: Full run with a simulated phone
+        shell: bash
+        run: |
+          npm i --no-save --no-package-lock playwright
+          npx playwright install chromium
+          mkdir -p shots
+          SHOTS=shots npm run test:e2e
+      - run: npm run dist
+      - name: Install and open the finished app
+        shell: pwsh
+        run: |
+          $setup = Start-Process "dist/Bar-Narudzbe-instalacija.exe" -ArgumentList "/S" -PassThru
+          if (-not $setup.WaitForExit(180000)) { throw "The installer did not finish" }
+          if ($setup.ExitCode -ne 0) { throw "The installer failed: $($setup.ExitCode)" }
+          $exe = Get-ChildItem "$env:LOCALAPPDATA/Programs" -Recurse -Filter "Bar Narudzbe.exe" | Select-Object -First 1
+          if (-not $exe) { throw "The app was not installed" }
+          if (-not (Get-Process "Bar Narudzbe" -ErrorAction SilentlyContinue)) { Start-Process $exe.FullName }
+          $ok = $false
+          foreach ($i in 1..40) {
+            Start-Sleep 1
+            curl.exe -sk --max-time 3 https://127.0.0.1:8443/ping
+            if ($LASTEXITCODE -eq 0) { $ok = $true; break }
+          }
+          if (-not $ok) { throw "The installed app did not answer" }
+          Start-Sleep 3
+          $titles = (Get-Process "Bar Narudzbe").MainWindowTitle | Where-Object { $_ }
+          if (-not $titles) { throw "The app has no window" }
+          "Window: $titles"
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $image = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          [System.Drawing.Graphics]::FromImage($image).CopyFromScreen(0, 0, 0, 0, $image.Size)
+          $image.Save("$PWD/shots/installed.png")
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: shots
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer
+          path: dist/Bar-Narudzbe-instalacija.exe
+          if-no-files-found: error
+
+  # Only this job may write to the repository, and it runs no project code.
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: installer
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: build-${{ github.run_number }}
+        run: |
+          gh release create "$TAG" Bar-Narudzbe-instalacija.exe --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Bar Narudžbe ($TAG)" --notes "Instalacija za Windows. Preuzmite Bar-Narudzbe-instalacija.exe i pokrenite je." --latest

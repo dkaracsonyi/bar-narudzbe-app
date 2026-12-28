@@ -1,0 +1,277 @@
+'use strict';
+/* global formatMoney */
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const token = location.pathname.split('/')[2] || '';
+  const api = `/api/t/${encodeURIComponent(token)}`;
+  const MAX = 20;
+  const MAX_LINES = 30;
+  const KEY = `basket:${token}`;
+
+  let menu = null;
+  let filter = 'all';
+  let sending = false;
+  // items: id -> { quantity, name, price }, as this person last saw them
+  let basket = load();
+
+  function load() {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(KEY));
+      if (saved && typeof saved.items === 'object') return { requestId: newId(), name: '', payment: '', ...saved };
+    } catch { /* private mode or damaged: start empty */ }
+    return { requestId: newId(), items: {}, name: '', payment: '' };
+  }
+  function save() {
+    try { sessionStorage.setItem(KEY, JSON.stringify(basket)); } catch { /* works without it */ }
+  }
+  function newId() {
+    return [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
+  }
+
+  function h(tag, props = {}, ...children) {
+    const el = document.createElement(tag);
+    for (const [key, value] of Object.entries(props)) {
+      if (key === 'onclick') el.addEventListener('click', value);
+      else if (key in el) el[key] = value;
+      else el.setAttribute(key, value);
+    }
+    el.append(...children.flat().filter((c) => c || c === 0));
+    return el;
+  }
+  const money = (amount) => formatMoney(amount, menu.currency);
+  const plural = new Intl.PluralRules('hr');
+  const lines = () => Object.entries(basket.items).map(([id, line]) => ({ id, ...line }));
+  const total = () => lines().reduce((sum, l) => sum + l.price * l.quantity, 0);
+
+  // ---------- Basket ----------
+
+  function setQuantity(item, quantity) {
+    if (quantity > 0 && !basket.items[item.id] && lines().length >= MAX_LINES) {
+      return showBanner(`Narudžba može imati najviše ${MAX_LINES} različitih artikala.`);
+    }
+    if (quantity <= 0) delete basket.items[item.id];
+    else basket.items[item.id] = { quantity: Math.min(quantity, MAX), name: item.name, price: item.price };
+    save();
+    render();
+    if (!lines().length && $('review').open) $('review').close();
+  }
+
+  // Match the basket to the latest menu. Returns what changed, in words.
+  function reconcile() {
+    const notes = [];
+    for (const [id, line] of Object.entries(basket.items)) {
+      const item = menu.items.find((i) => i.id === id);
+      if (!item || !item.available) {
+        delete basket.items[id];
+        notes.push(`${line.name} više nije u ponudi i uklonjeno je iz narudžbe.`);
+      } else {
+        if (item.price !== line.price) notes.push(`${item.name}: nova cijena je ${money(item.price)}.`);
+        line.name = item.name;
+        line.price = item.price;
+      }
+    }
+    save();
+    return notes;
+  }
+
+  let bannerTimer;
+  function showBanner(text) {
+    clearTimeout(bannerTimer);
+    $('banner').textContent = text;
+    $('banner').hidden = false;
+    bannerTimer = setTimeout(renderBanner, 8000);
+  }
+  function renderBanner() {
+    const closed = menu && !menu.accepting;
+    $('banner').textContent = closed ? 'Bar trenutačno ne prima narudžbe. Cjenik i dalje možete pregledati.' : '';
+    $('banner').hidden = !closed;
+  }
+
+  // ---------- Drawing ----------
+
+  function counter(item, quantity) {
+    const step = (by, label, sign) => h('button', {
+      type: 'button', 'aria-label': `${label}: ${item.name}`, 'data-focus': `${label}:${item.id}`,
+      disabled: by > 0 && quantity >= MAX, onclick: () => setQuantity(item, quantity + by),
+    }, sign);
+    return h('div', { className: 'count' }, step(-1, 'Oduzmi jedan', '−'), h('output', {}, String(quantity)), step(1, 'Dodaj jedan', '+'));
+  }
+
+  function keepFocus(root, draw) {
+    const had = root.contains(document.activeElement) ? document.activeElement.dataset.focus : null;
+    draw();
+    if (!had) return;
+    const [, id] = had.split(':');
+    (root.querySelector(`[data-focus="${CSS.escape(had)}"]:enabled`) || root.querySelector(`[data-focus$=":${CSS.escape(id)}"]:enabled`))?.focus();
+  }
+
+  function render() {
+    if (!menu) return;
+    document.title = `${menu.barName} – cjenik`;
+    $('bar').textContent = menu.barName;
+    $('table').textContent = menu.table;
+
+    const types = menu.categories.filter((c) => menu.items.some((i) => i.categoryId === c.id));
+    if (filter !== 'all' && !types.some((c) => c.id === filter)) filter = 'all';
+    $('types').hidden = types.length < 2;
+    keepFocus($('types'), () => $('types').replaceChildren(...[{ id: 'all', name: 'Sve' }, ...types].map((c) => h('button', {
+      type: 'button', 'aria-pressed': String(filter === c.id), 'data-focus': `type:${c.id}`,
+      onclick: (e) => {
+        filter = c.id;
+        const x = $('types').scrollLeft;
+        render();
+        $('types').scrollLeft = x;
+        [...$('types').children].find((b) => b.getAttribute('aria-pressed') === 'true')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        if (scrollY > $('menu').offsetTop) scrollTo(0, $('menu').offsetTop - $('types').offsetHeight);
+        e.preventDefault();
+      },
+    }, c.name))));
+
+    keepFocus($('menu'), () => $('menu').replaceChildren(...(types.length ? types.filter((c) => filter === 'all' || c.id === filter).map((c) =>
+      h('section', {}, h('h2', {}, c.name), menu.items.filter((i) => i.categoryId === c.id).map((item) => {
+        const quantity = basket.items[item.id]?.quantity || 0;
+        return h('article', { className: item.available ? 'item' : 'item off' },
+          h('div', {}, h('h3', {}, item.name), item.description && h('p', {}, item.description), h('p', { className: 'price' }, money(item.price))),
+          !item.available ? h('span', { className: 'sold' }, 'Rasprodano')
+            : quantity ? counter(item, quantity)
+              : h('button', { type: 'button', className: 'add', 'aria-label': `Dodaj: ${item.name}`, 'data-focus': `Add:${item.id}`, disabled: !menu.accepting, onclick: () => setQuantity(item, 1) }, 'Dodaj'));
+      }))) : [h('p', { className: 'message' }, 'Cjenik je trenutačno prazan. Pitajte konobara što je u ponudi.')])));
+
+    const count = lines().reduce((n, l) => n + l.quantity, 0);
+    $('basket').hidden = !count;
+    $('basket-count').textContent = `${count} ${{ one: 'artikl', few: 'artikla' }[plural.select(count)] || 'artikala'}`;
+    $('basket-total').textContent = money(total());
+    renderReview();
+  }
+
+  function renderReview() {
+    keepFocus($('lines'), () => $('lines').replaceChildren(...lines().map((l) => h('li', {},
+      h('h3', {}, l.name), h('span', { className: 'sum' }, money(l.price * l.quantity)),
+      h('button', { type: 'button', className: 'plain', 'aria-label': `Ukloni iz narudžbe: ${l.name}`, onclick: () => setQuantity(l, 0) }, 'Ukloni'),
+      counter(l, l.quantity)))));
+    $('total').textContent = money(total());
+    $('send').textContent = sending ? 'Šaljem…' : 'Naruči';
+    $('send').disabled = sending || !menu.accepting;
+  }
+
+  function show(id, text) { $(id).textContent = text; $(id).hidden = !text; }
+
+  function applyMenu(next) {
+    menu = next;
+    const notes = sending ? [] : reconcile();
+    renderBanner();
+    render();
+    if (notes.length) {
+      if ($('review').open) { show('changed', notes.join(' ')); $('changed').scrollIntoView({ block: 'center' }); } else showBanner(notes.join(' '));
+      if (!lines().length && $('review').open) { $('review').close(); showBanner(notes.join(' ')); }
+    }
+  }
+
+  function gone(text) {
+    menu = null;
+    events?.close();
+    for (const d of [$('review'), $('sent')]) if (d.open) d.close();
+    $('types').hidden = $('basket').hidden = $('banner').hidden = true;
+    $('menu').replaceChildren(h('p', { className: 'message' }, text));
+  }
+
+  // ---------- Ordering ----------
+
+  $('open-review').addEventListener('click', () => {
+    show('changed', '');
+    show('error', '');
+    $('name').value = basket.name;
+    for (const r of document.getElementsByName('payment')) r.checked = r.value === basket.payment;
+    $('review').showModal();
+    $('review').scrollTop = 0;
+  });
+  $('back').addEventListener('click', () => $('review').close());
+  $('review').addEventListener('cancel', (e) => { if (sending) e.preventDefault(); });
+  $('again').addEventListener('click', () => { $('sent').close(); scrollTo(0, 0); });
+  $('name').addEventListener('input', () => { basket.name = $('name').value; show('error', ''); save(); });
+  $('form').addEventListener('change', (e) => { if (e.target.name === 'payment') { basket.payment = e.target.value; show('error', ''); save(); } });
+
+  $('form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (sending || !lines().length) return;
+    if (!$('name').value.trim()) { show('error', 'Upišite ime da vas konobar može pronaći.'); $('name').focus(); return; }
+    if (!basket.payment) { show('error', 'Odaberite gotovinu ili karticu.'); document.getElementsByName('payment')[0].focus(); return; }
+    show('error', '');
+    show('changed', '');
+    sending = true;
+    renderReview();
+    $('form').inert = true;
+    const ordered = lines();
+    try {
+      const { status, data } = await request('/orders', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          requestId: basket.requestId, name: basket.name, payment: basket.payment,
+          items: ordered.map(({ id, quantity, price }) => ({ id, quantity, price })),
+        }),
+      });
+      if (status === 200 || status === 201) {
+        basket = { requestId: newId(), items: {}, name: basket.name, payment: basket.payment };
+        save();
+        $('sent-text').textContent = `Konobar ju je primio (${data.table}).`;
+        $('sent-lines').replaceChildren(...ordered.map((l) => h('li', {}, `${l.quantity}× ${l.name}`)));
+        $('review').close();
+        $('sent').showModal();
+      } else {
+        if (data.code === 'already_sent') { basket.requestId = newId(); save(); }
+        if (data.code === 'bad_code') return gone(data.error);
+        show('error', data.error);
+      }
+    } catch {
+      // The request id stays the same, so trying again can't create a second order.
+      show('error', 'Narudžba možda nije stigla. Provjerite vezu i ponovno pritisnite Naruči. Neće se poslati dvaput.');
+    } finally {
+      sending = false;
+      $('form').inert = false;
+      if (menu) await refresh();
+      if (!$('error').hidden) $('error').scrollIntoView({ block: 'center' });
+    }
+  });
+
+  // ---------- Connection ----------
+
+  async function request(path, options = {}) {
+    const res = await fetch(api + path, { ...options, cache: 'no-store', signal: AbortSignal.timeout(12_000) });
+    return { status: res.status, data: await res.json() };
+  }
+
+  async function refresh() {
+    try {
+      const { status, data } = await request('/menu');
+      if (status === 200) applyMenu(data);
+      else if (data.code === 'bad_code' || data.code === 'not_found') gone('Ovaj QR kod više ne vrijedi. Zatražite novi od konobara.');
+      else if (!menu) throw new Error(data.error);
+    } catch {
+      if (!menu) {
+        $('menu').replaceChildren(h('p', { className: 'message' }, 'Veza s barom nije uspjela. Provjerite internet na mobitelu. Stranica i dalje pokušava.'));
+      }
+    }
+  }
+
+  let events = null;
+  function listen() {
+    events?.close();
+    events = new EventSource(`${api}/events`);
+    events.addEventListener('menu', (e) => applyMenu(JSON.parse(e.data)));
+    events.addEventListener('gone', () => gone('Ovaj QR kod više ne vrijedi. Zatražite novi od konobara.'));
+  }
+  // Phones cut live connections in the background; catch up on return, and poll as a fallback.
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible' || !token) return;
+    refresh();
+    if (!events || events.readyState === EventSource.CLOSED) listen();
+  });
+  setInterval(() => {
+    if (document.visibilityState !== 'visible' || (events && events.readyState === EventSource.OPEN)) return;
+    refresh();
+    if (!events || events.readyState === EventSource.CLOSED) listen();
+  }, 8000);
+
+  refresh();
+  listen();
+})();

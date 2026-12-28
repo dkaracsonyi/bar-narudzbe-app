@@ -1,0 +1,201 @@
+'use strict';
+/* Drives the real desktop app and a real phone-sized browser together.
+   Needs Playwright: `npm i --no-save playwright` first. */
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { _electron, chromium, devices } = require('playwright');
+const { tempDir, fakeTailscale } = require('./helpers');
+
+const shots = process.env.SHOTS;
+const shot = async (page, name) => { if (shots) await page.screenshot({ path: path.join(shots, `${name}.png`) }); };
+
+(async () => {
+  const data = tempDir();
+  const ts = fakeTailscale(data, { state: 'NeedsLogin' });
+  const app = await _electron.launch({
+    executablePath: require('electron'), args: [path.join(__dirname, '..'), '--no-sandbox'],
+    env: { ...process.env, BAR_ORDERS_DATA: data, BAR_ORDERS_TAILSCALE: ts.script, BAR_ORDERS_NODE: process.execPath },
+  });
+  const win = await app.firstWindow();
+  const browser = await chromium.launch();
+  win.setDefaultTimeout(8000);
+  const problems = [];
+  win.on('pageerror', (e) => problems.push(`window: ${e.message}`));
+  win.on('console', (m) => { if (m.type() === 'error') problems.push(`window: ${m.text()}`); });
+  try {
+    // One button signs in, asks for approval and picks up the address
+    const links = [];
+    app.process().stdout.on('data', (d) => links.push(...String(d).split('\n').filter((l) => l.startsWith('OPEN'))));
+    await win.click('#notice button');
+    await shot(win, '00-online-start');
+    await win.click('#connection button.main');
+    await win.waitForSelector('.address:text-is("https://bar-pc.tail1.ts.net")', { timeout: 20000 });
+    await shot(win, '00-online-done');
+    assert.deepEqual(links, ['OPEN https://login.tailscale.com/a/abc123', 'OPEN https://login.tailscale.com/f/funnel?node=xyz']);
+    assert.equal(ts.read().target, 'https+insecure://127.0.0.1:8443');
+    await win.click('#tab-floor');
+
+    // Floor plan
+    await win.waitForSelector('#floor .floor-bg');
+    await shot(win, '01-empty-floor');
+    const canvas = await win.locator('#floor').boundingBox();
+    for (const [shape, name, x, y] of [['fixture', 'Šank', 0.35, 0.12], ['round', 'Prozor 1', 0.2, 0.4], ['round', 'Prozor 2', 0.2, 0.7],
+      ['square', 'Kut', 0.5, 0.45], ['long', 'Dugi stol', 0.72, 0.72]]) {
+      await win.click(`[data-add=${shape}]`);
+      await win.waitForSelector('.t.selected');
+      await win.fill('#table-name', name);
+      await win.keyboard.press('Enter');
+      await win.waitForSelector(`.t[aria-label="${name}"]`);
+      const box = await win.locator('.t.selected .body').boundingBox();
+      await win.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await win.mouse.down();
+      await win.mouse.move(canvas.x + canvas.width * x, canvas.y + canvas.height * y, { steps: 5 });
+      await win.mouse.up();
+      await win.waitForTimeout(100);
+    }
+    await win.waitForSelector('#table-panel img[src^="data:image/svg"]');
+    await shot(win, '02-floor');
+    const saved = () => JSON.parse(fs.readFileSync(path.join(data, 'bar.json'), 'utf8'));
+    const corner = saved().tables.find((t) => t.name === 'Kut');
+    assert.ok(corner.x > 400 && corner.y > 200, 'dragging moved the table');
+
+    // Menu
+    await win.click('#tab-menu');
+    const menu = {
+      'Topli napitci': [['Espresso', 'Kratki ili produženi', '2.20'], ['Cappuccino', '', '3,40'], ['Čaj', 'Crni, zeleni ili od mente', '2.80']],
+      Piva: [['Pale ale', '0,5 l, točeno', '4.50'], ['Pilsner', '0,5 l, točeno', '4.20'], ['Stout', '0,4 l', '5.20']],
+      Vina: [['Plavac mali', '0,15 l', '4.00']],
+    };
+    for (const [type, items] of Object.entries(menu)) {
+      await win.click(`#types button:has-text("${type}")`);
+      for (const [name, description, price] of items) {
+        await win.click('.items-head button.main');
+        const inputs = win.locator('#dialog input');
+        await inputs.nth(0).fill(name);
+        await win.fill('#dialog textarea', description);
+        await inputs.nth(1).fill(price);
+        await win.click('#dialog button[type=submit]');
+        await win.waitForSelector(`.item h3:text-is("${name}")`);
+      }
+    }
+    assert.equal(saved().items.find((i) => i.name === 'Cappuccino').price, 340);
+    await win.click('#types button:has-text("Piva")');
+    await shot(win, '03-menu');
+
+    // Phone
+    const port = saved().settings.port;
+    const url = (name) => `https://127.0.0.1:${port}/t/${saved().tables.find((t) => t.name === name).token}`;
+    const phoneAt = async (name) => {
+      const context = await browser.newContext({ ...devices['iPhone 13'], defaultBrowserType: undefined, ignoreHTTPSErrors: true, locale: 'en-IE' });
+      const page = await context.newPage();
+      page.setDefaultTimeout(8000);
+      page.on('pageerror', (e) => problems.push(`phone: ${e.message}`));
+      page.on('console', (m) => { if (m.type() === 'error') problems.push(`phone: ${m.text()}`); });
+      await page.goto(url(name));
+      await page.waitForSelector('.item');
+      return page;
+    };
+    const phone = await phoneAt('Kut');
+    assert.equal(await phone.textContent('#table'), 'Kut');
+    await phone.click('#types button:has-text("Piva")');
+    assert.equal(await phone.locator('.item').count(), 3);
+    await phone.click('[aria-label="Dodaj: Pale ale"]');
+    await phone.click('[aria-label="Dodaj jedan: Pale ale"]');
+    await phone.click('[aria-label="Dodaj: Stout"]');
+    await phone.click('#types button:has-text("Sve")');
+    await phone.click('[aria-label="Dodaj: Espresso"]');
+    await shot(phone, '04-phone-menu');
+
+    // Live menu update reaches the open phone and its basket
+    await win.click('[aria-label="Dostupno: Stout"] + i');
+    await phone.waitForSelector('.sold');
+    assert.match(await phone.textContent('#banner'), /Stout više nije u ponudi/);
+
+    await phone.click('#open-review');
+    await phone.click('[aria-label="Ukloni iz narudžbe: Espresso"]');
+    assert.equal(await phone.locator('#lines li').count(), 1);
+    await phone.click('#send');
+    assert.match(await phone.textContent('#error'), /ime/);
+    await phone.fill('#name', '<img src=x onerror=alert(1)>');
+    await phone.click('input[value=card]');
+    assert.ok(await phone.locator('#error').isHidden(), 'the message goes away once fixed');
+    await shot(phone, '05-phone-review');
+    await win.click('#tab-orders');
+    await phone.click('#send');
+    await phone.waitForSelector('#sent[open]');
+    await shot(phone, '06-phone-sent');
+    await win.waitForSelector('.ticket');
+    assert.equal(await win.textContent('.ticket .who'), '<img src=x onerror=alert(1)>');
+    assert.match(await win.textContent('.ticket .pay'), /karticom.*9,00/);
+
+    // More orders: oldest stays leftmost
+    for (const [table, name, drink] of [['Prozor 1', 'Marta', 'Cappuccino'], ['Dugi stol', 'Hrvoje', 'Pilsner'], ['Prozor 2', 'Željka', 'Plavac mali']]) {
+      const other = await phoneAt(table);
+      await other.click(`[aria-label="Dodaj: ${drink}"]`);
+      await other.click('#open-review');
+      await other.fill('#name', name);
+      await other.click('input[value=cash]');
+      await other.click('#send');
+      await other.waitForSelector('#sent[open]');
+    }
+    await win.waitForFunction(() => document.querySelectorAll('.ticket').length === 4);
+    await win.waitForTimeout(500);
+    await shot(win, '07-orders');
+    const titles = () => win.locator('.ticket h2').allTextContents();
+    assert.deepEqual(await titles(), ['Kut', 'Prozor 1', 'Dugi stol', 'Prozor 2']);
+    await win.click('.ticket:first-child button');
+    await win.waitForFunction(() => document.querySelectorAll('.ticket').length === 3);
+    assert.deepEqual(await titles(), ['Prozor 1', 'Dugi stol', 'Prozor 2']);
+    await win.click('#toast button');
+    await win.waitForFunction(() => document.querySelectorAll('.ticket').length === 4);
+    assert.equal((await titles())[0], 'Kut', 'undo puts it back in its place');
+    await win.click('#tab-floor');
+    await shot(win, '08-floor-waiting');
+
+    // QR sheet (skip the system save dialog)
+    const pdf = path.join(data, 'codes.pdf');
+    await app.evaluate(({ dialog }, filePath) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath }); }, pdf);
+    await win.click('#save-all');
+    await win.waitForFunction(() => /QR kodovi su spremljeni/.test(document.querySelector('#toast').textContent), null, { timeout: 20000 });
+    assert.equal(fs.readFileSync(pdf).subarray(0, 5).toString(), '%PDF-');
+    if (shots) fs.copyFileSync(pdf, path.join(shots, 'codes.pdf'));
+
+    // Pausing stops ordering; online, nothing else on the network can reach the computer
+    await win.click('.bar .switch');
+    await phone.click('#again');
+    await phone.waitForSelector('.add:disabled');
+    await shot(phone, '10-phone-paused');
+    const lan = require('../src/main/network').lanAddresses()[0]?.address;
+    if (lan) await assert.rejects(fetch(`https://${lan}:${port}/ping`), (e) => ['ECONNREFUSED', 'UND_ERR_CONNECT_TIMEOUT'].includes(e.cause.code));
+    await win.click('#tab-settings');
+    await win.selectOption('#settings select >> nth=0', 'wifi');
+    await win.click('button:has-text("Spremi mrežu")');
+    await win.waitForSelector('h1:has-text("Naručivanje preko Wi-Fija")');
+    await win.waitForSelector('#toast:has-text("Mreža je spremljena")', { timeout: 30000 });
+    assert.match(await win.textContent('#notice'), /Adresa se promijenila/);
+    await shot(win, '09-settings');
+    assert.equal(ts.read().target, undefined, 'the internet address is switched off');
+
+    // No English left on either screen
+    const words = /\b(the|order|orders|table|menu|save|add|delete|edit|name|price|phone|guest|settings|done|cancel)\b/i;
+    for (const page of [win, phone]) {
+      const text = await page.evaluate(() => document.body.textContent + [...document.querySelectorAll('[aria-label]')].map((e) => ` ${e.getAttribute('aria-label')}`).join(''));
+      assert.doesNotMatch(text.replace(/<img.*?>/g, ''), words);
+    }
+
+    // The window itself can't leave the app or call anything unlisted
+    assert.deepEqual(await win.evaluate(() => window.bar.call('constructor')), { error: 'Nije dopušteno.' });
+    assert.equal(await win.evaluate(() => typeof window.require), 'undefined');
+    // Phones lose their live connection when the server moves to another address; that is expected.
+    assert.deepEqual(problems.filter((p) => !p.includes('ERR_INCOMPLETE_CHUNKED_ENCODING')), []);
+    console.log('End-to-end run passed');
+  } catch (err) {
+    await shot(win, 'failure');
+    console.error(err, problems);
+    process.exitCode = 1;
+  } finally {
+    await browser.close();
+    await app.evaluate(({ app: a }) => a.exit(0)).catch(() => {});
+  }
+})();

@@ -1,0 +1,70 @@
+{
+  "name": "bar-orders",
+  "productName": "Bar Narudžbe",
+  "version": "2.0.0",
+  "description": "Naručivanje za stolom: gosti naručuju QR kodom, konobar vidi narudžbe na računalu.",
+  "author": "Bar Narudžbe",
+  "private": true,
+  "main": "src/main/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/store.test.js test/server.test.js test/tunnel.test.js",
+    "test:e2e": "node test/e2e.js",
+    "dist": "electron-builder"
+  },
+  "dependencies": {
+    "qrcode": "^1.5.4",
+    "selfsigned": "^5.5.0"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "app.barorders.desktop",
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "asar": true,
+    "electronFuses": {
+      "runAsNode": false,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "enableEmbeddedAsarIntegrityValidation": true,
+      "onlyLoadAppFromAsar": true
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "runAfterFinish": true,
+      "createDesktopShortcut": "always",
+      "shortcutName": "Bar Narudžbe",
+      "installerLanguages": [
+        "hr_HR"
+      ],
+      "language": "1050",
+      "artifactName": "Bar-Narudzbe-instalacija.${ext}"
+    },
+    "mac": {
+      "target": "dmg",
+      "category": "public.app-category.business"
+    },
+    "linux": {
+      "target": "AppImage",
+      "category": "Office"
+    },
+    "executableName": "Bar Narudzbe",
+    "publish": null
+  }
+}
