@@ -1,0 +1,13 @@
+@font-face { font-family: Familjen; src: url("../shared/font-latin-ext.woff2"); font-weight: 400 700; unicode-range: U+0100-02FF, U+1E00-1EFF, U+20A0-20AB, U+20AD-20CF; }
+@font-face { font-family: Familjen; src: url("../shared/font-latin.woff2"); font-weight: 400 700; unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+2000-206F, U+20AC, U+2122; }
+* { box-sizing: border-box; margin: 0; }
+html, body { height: 100%; overflow: hidden; user-select: none; }
+button { width: 100%; height: 100%; display: flex; flex-direction: column; padding: 0 22px 20px; border: 3px solid #12352d; background: #fff; color: #10231d; font: 17px/1.35 Familjen, "Segoe UI", sans-serif; text-align: left; cursor: pointer; }
+button > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: none; }
+#title { margin: 0 -22px 12px; padding: 9px 22px; background: #f2b632; font-weight: 700; }
+#table { font-size: 32px; line-height: 1.15; letter-spacing: -.01em; }
+#customer { color: #52665e; }
+#items { margin: 6px 0 auto; font-size: 18px; font-weight: 600; }
+.go { align-self: stretch; padding: 10px; border-radius: 8px; background: #12352d; color: #fff; font-weight: 700; text-align: center; }
+button:hover .go { background: #2d6656; }
+button:focus-visible { outline: 0; border-color: #f2b632; }

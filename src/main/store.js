@@ -26,7 +26,7 @@ function defaults() {
     items: [],
     orders: [],
     settings: {
-      barName: 'Moj bar', currency: 'EUR', accepting: true, sound: true,
+      barName: 'Moj bar', currency: 'EUR', accepting: true, sound: true, flash: true, popup: true,
       port: 8443, mode: 'online', lanAddress: '', publicUrl: '', printedBase: '',
     },
   };
@@ -348,6 +348,8 @@ class Store extends EventEmitter {
     }
     if ('accepting' in patch) clean.accepting = bool(patch.accepting, 'Narudžbe');
     if ('sound' in patch) clean.sound = bool(patch.sound, 'Zvuk');
+    if ('flash' in patch) clean.flash = bool(patch.flash, 'Bljesak');
+    if ('popup' in patch) clean.popup = bool(patch.popup, 'Obavijest');
     if ('port' in patch) clean.port = int(patch.port, 'Vrata (port)', 1024, 65535);
     if ('mode' in patch) clean.mode = oneOf(patch.mode, 'Način povezivanja', ['online', 'wifi']);
     if ('lanAddress' in patch) {

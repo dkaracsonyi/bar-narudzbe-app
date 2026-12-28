@@ -3,6 +3,7 @@ const path = require('node:path');
 const fs = require('node:fs/promises');
 const { pathToFileURL } = require('node:url');
 const { app, BrowserWindow, dialog, ipcMain, net, powerSaveBlocker, safeStorage, session, shell, Menu } = require('electron');
+const { Alerts } = require('./alerts');
 const { Store, FLOOR } = require('./store');
 const { UserError } = require('./validate');
 const { getCertificate } = require('./cert');
@@ -25,6 +26,8 @@ const vault = {
 };
 
 let win = null;
+let alerts = null;
+let visibleTab = '';
 let store = null;
 let running = null; // { api, port, host, certAddresses }
 let connection = { status: 'starting', base: null, error: '', addresses: [] };
@@ -181,7 +184,24 @@ function tableUrl(id) {
   return { name: table.name, url: `${connection.base}/t/${table.token}` };
 }
 
+const isSeen = () => Boolean(win && !win.isDestroyed() && win.isFocused() && visibleTab === 'orders');
+
+function openOrders() {
+  if (!win || win.isDestroyed()) return;
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
+  win.webContents.send('bar:open-orders');
+}
+
 const ACTIONS = {
+  viewing({ tab }) {
+    visibleTab = tab;
+    if (isSeen()) alerts.dismiss();
+  },
+  testAlert: () => alerts.notify({
+    test: true, tableName: 'Stol 1', customer: 'Proba', payment: 'card', items: [{ quantity: 2, name: 'Kava' }],
+  }, { test: true }),
   ready: () => state(),
   addTable: (p) => store.addTable(p).id,
   updateTable: (p) => { store.updateTable(p); },
@@ -262,7 +282,11 @@ function createWindow() {
   });
   win.maximize();
   win.loadFile(ADMIN_PAGE);
-  win.on('focus', () => win.flashFrame(false));
+  win.on('focus', () => {
+    win.flashFrame(false);
+    if (isSeen()) alerts.dismiss();
+  });
+  win.on('closed', () => alerts.closeAll()); // or the app would stay open behind them
   win.on('close', (event) => {
     const open = store.openOrders().length;
     if (!open) return;
@@ -292,6 +316,7 @@ app.whenReady().then(async () => {
   if (app.isPackaged && process.platform !== 'darwin') Menu.setApplicationMenu(null);
   session.defaultSession.setSpellCheckerEnabled(false); // would download a dictionary
   store = new Store(path.join(app.getPath('userData'), 'bar.json'));
+  alerts = new Alerts({ settings: () => store.data.settings, isSeen, openOrders });
   createWindow();
   if (store.startedFresh) {
     dialog.showMessageBox(win, {
@@ -301,7 +326,11 @@ app.whenReady().then(async () => {
   }
   store.on('change', (kind, result) => {
     pushState();
-    if (kind === 'orders' && result?.createdAt && !win.isFocused()) win.flashFrame(true);
+    if (kind !== 'orders') return;
+    alerts.keepOnly(new Set(store.openOrders().map((o) => o.id)));
+    if (!result?.createdAt) return;
+    alerts.notify(result);
+    if (!win.isDestroyed() && !win.isFocused()) win.flashFrame(true);
   });
   powerSaveBlocker.start('prevent-app-suspension'); // a sleeping computer can't take orders
   await requestSync();

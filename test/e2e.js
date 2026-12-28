@@ -121,9 +121,44 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: pa
     await phone.click('input[value=card]');
     assert.ok(await phone.locator('#error').isHidden(), 'the message goes away once fixed');
     await shot(phone, '05-phone-review');
-    await win.click('#tab-orders');
+    // Away from the orders, a new one flashes the screen and shows a notification that stays
+    const flashed = app.waitForEvent('window', { predicate: async (w) => (await w.title()) === 'Bljesak' });
+    const popped = app.waitForEvent('window', { predicate: async (w) => (await w.title()) === 'Nova narudžba' });
     await phone.click('#send');
     await phone.waitForSelector('#sent[open]');
+    const [flash, card] = await Promise.all([flashed, popped]);
+    const closed = flash.waitForEvent('close');
+    if (process.platform === 'win32') {
+      // Needs a real desktop: the screen must turn amber, with the programs below still visible.
+      const seen = await app.evaluate(async ({ desktopCapturer }) => {
+        let best = { amber: -255, shades: 0 };
+        for (let i = 0; i < 8; i++) {
+          const [source] = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 320, height: 180 } });
+          const px = source.thumbnail.toBitmap(); // blue, green, red, alpha
+          let sum = 0;
+          const shades = new Set();
+          for (let p = 0; p < px.length; p += 4) { sum += px[p + 2] - px[p]; shades.add((px[p] >> 4) * 256 + (px[p + 1] >> 4) * 16 + (px[p + 2] >> 4)); }
+          const amber = sum / (px.length / 4);
+          if (amber > best.amber) best = { amber, shades: shades.size };
+        }
+        return best;
+      });
+      console.log('Flash on screen:', JSON.stringify(seen));
+      assert.ok(seen.amber > 40 && seen.shades > 8, 'the flash is visible and see-through');
+    }
+    await closed;
+    const placed = await app.evaluate(({ BrowserWindow }) => {
+      const w = BrowserWindow.getAllWindows().find((x) => x.getTitle() === 'Nova narudžba');
+      return [w.isVisible(), w.isAlwaysOnTop()];
+    });
+    assert.deepEqual(placed, [true, true]);
+    await card.waitForTimeout(500);
+    assert.equal(await card.textContent('#table'), 'Kut');
+    assert.equal(await card.textContent('#items'), '2× Pale ale');
+    await shot(card, '11-notification');
+    await Promise.all([card.waitForEvent('close'), card.click('#open').catch(() => {})]);
+    await win.waitForSelector('#tab-orders[aria-selected=true]');
+    await phone.waitForTimeout(500);
     await shot(phone, '06-phone-sent');
     await win.waitForSelector('.ticket');
     assert.equal(await win.textContent('.ticket .who'), '<img src=x onerror=alert(1)>');
@@ -169,6 +204,7 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: pa
     const lan = require('../src/main/network').lanAddresses()[0]?.address;
     if (lan) await assert.rejects(fetch(`https://${lan}:${port}/ping`), (e) => ['ECONNREFUSED', 'UND_ERR_CONNECT_TIMEOUT'].includes(e.cause.code));
     await win.click('#tab-settings');
+    await shot(win, '12-settings');
     await win.selectOption('#settings select >> nth=0', 'wifi');
     await win.click('button:has-text("Spremi mrežu")');
     await win.waitForSelector('h1:has-text("Naručivanje preko Wi-Fija")');

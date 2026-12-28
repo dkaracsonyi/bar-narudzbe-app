@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="hr">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<title>Bljesak</title>
+<style>
+/* One pulse a second: well under the three a second that can trigger seizures. */
+html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
+body { background: rgb(242 182 50 / .55); box-shadow: inset 0 0 0 28px #f2b632; opacity: 0; animation: pulse 1s ease-in-out 3; }
+@keyframes pulse { 50% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { body { animation: none; opacity: 1; background: transparent; } }
+</style>
+</head>
+<body></body>
+</html>

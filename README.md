@@ -18,6 +18,16 @@ To se radi samo jednom. Gosti ne trebaju ništa instalirati ni potvrđivati.
 4. **Tlocrt → Spremi sve QR kodove**: isprintajte PDF i stavite po jedan kod na svaki stol. To napravite na kraju, jer kodovi sadrže internetsku adresu.
 5. Naručite nešto svojim mobitelom, s isključenim Wi-Fijem, da provjerite radi li sve.
 
+## Obavijesti o novim narudžbama
+
+U **Postavkama** možete zasebno uključiti ili isključiti:
+
+- **Obavijest na zaslonu**: ostaje iznad drugih programa dok je ne kliknete. Klik otvara narudžbe.
+- **Bljesak zaslona**: cijeli zaslon tri puta polako zasvijetli.
+- **Zvučni signal**.
+
+Gumb **Isprobaj** pokazuje kako izgledaju.
+
 ## Dobro je znati
 
 - Gosti mogu naručivati samo dok je aplikacija otvorena, a računalo uključeno i spojeno na internet. Narudžbe na čekanju ostaju spremljene i nakon zatvaranja.

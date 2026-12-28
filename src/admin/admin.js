@@ -38,6 +38,9 @@ function toast(message, actionLabel, onAction) {
 const field = (label, input, hint) => h('label', { className: 'field' }, label, input, hint && h('small', {}, hint));
 
 // A form in a dialog. `submit` may throw to show its message and stay open.
+function icon(name) {
+  return s('svg', { class: 'icon', 'aria-hidden': 'true' }, s('use', { href: `#i-${name}` }));
+}
 function openForm({ title, body = [], button, danger, submit }) {
   const dialog = $('dialog');
   const error = h('p', { className: 'error', role: 'alert', hidden: true });
@@ -67,6 +70,7 @@ function show(name) {
   }
   if (name === 'settings') renderSettings();
   if (S) renderHeader();
+  run('viewing', { tab: name });
 }
 document.querySelector('[role=tablist]').addEventListener('click', (e) => {
   const button = e.target.closest('[role=tab]');
@@ -90,6 +94,12 @@ function renderHeader() {
   $('accepting').checked = settings.accepting;
   $('accepting-text').textContent = settings.accepting ? 'Primamo narudžbe' : 'Narudžbe su pauzirane';
   document.title = orders.length ? `(${orders.length}) ${settings.barName}` : settings.barName;
+
+  const link = !connection.base ? ['bad', 'Nije povezano']
+    : settings.mode === 'wifi' ? ['good', 'Povezano preko Wi-Fija']
+      : S.online.problem ? ['bad', 'Nema veze'] : S.online.reach === 'ok' ? ['good', 'Povezano'] : ['wait', 'Provjeravam vezu'];
+  $('link-status').className = `link-status ${link[0]}`;
+  $('link-status').textContent = link[1];
 
   let message = '';
   let button = null;
@@ -131,7 +141,7 @@ function ticket(order) {
     h('header', {}, h('h2', {}, order.tableName), h('p', { className: 'who' }, order.customer), h('p', { className: 'wait' })),
     h('ul', { tabIndex: -1 }, order.items.map((l) => h('li', {}, h('b', {}, `${l.quantity}×`), h('span', {}, l.name)))),
     h('footer', {},
-      h('p', { className: 'pay' }, h('span', {}, order.payment === 'card' ? 'Plaća karticom' : 'Plaća gotovinom'),
+      h('p', { className: 'pay' }, h('span', { className: 'how' }, icon(order.payment === 'card' ? 'card' : 'cash'), order.payment === 'card' ? 'Plaća karticom' : 'Plaća gotovinom'),
         h('span', {}, formatMoney(order.total, S.settings.currency))),
       h('button', { className: 'main', onclick: () => finish(order) }, 'Gotovo')));
 }
@@ -186,6 +196,7 @@ function tick() {
     const { text, late } = waited(order);
     el.textContent = text;
     el.classList.toggle('late', late);
+    el.closest('.ticket').classList.toggle('overdue', late);
   }
 }
 setInterval(tick, 10_000);
@@ -221,9 +232,29 @@ function s(tag, attrs = {}, ...children) {
   return el;
 }
 
+// Seats around a table, only to make the plan easier to recognise: [x, y, rotation].
+function chairSpots({ shape, w, h: height }) {
+  const out = 9;
+  if (shape === 'round') {
+    const count = Math.max(3, Math.round((Math.PI * (w + height)) / 2 / 85));
+    return Array.from({ length: count }, (_, i) => {
+      const a = (i / count) * 2 * Math.PI - Math.PI / 2;
+      return [w / 2 + Math.cos(a) * (w / 2 + out), height / 2 + Math.sin(a) * (height / 2 + out), (a * 180) / Math.PI + 90];
+    });
+  }
+  const along = (length) => {
+    const count = Math.max(1, Math.floor(length / 65));
+    return Array.from({ length: count }, (_, i) => (length * (i + 0.5)) / count);
+  };
+  const sides = height >= 80 && w < 160 ? along(height).flatMap((y) => [[-out, y, 90], [w + out, y, 90]]) : [];
+  return [...along(w).flatMap((x) => [[x, -out, 0], [x, height + out, 0]]), ...sides];
+}
+
 function placeShape(g, t) {
   g.setAttribute('transform', `translate(${t.x} ${t.y})`);
-  const [body, label, handle] = g.children;
+  const [chairs, body, label, handle] = g.children;
+  chairs.replaceChildren(...(t.shape === 'fixture' ? [] : chairSpots(t)).map(([x, y, turn]) =>
+    s('rect', { x: -15, y: -7, width: 30, height: 14, rx: 6, transform: `translate(${x} ${y}) rotate(${turn})` })));
   if (t.shape === 'round') {
     for (const [k, v] of Object.entries({ cx: t.w / 2, cy: t.h / 2, rx: t.w / 2, ry: t.h / 2 })) body.setAttribute(k, v);
   } else { body.setAttribute('width', t.w); body.setAttribute('height', t.h); }
@@ -262,7 +293,7 @@ function renderFloor() {
         class: `t ${t.shape} ${waiting.has(t.id) ? 'waiting' : ''} ${t.id === selectedTable ? 'selected' : ''}`,
         tabindex: 0, role: 'button', 'data-table': t.id,
         'aria-label': waiting.has(t.id) ? `${t.name}, čeka narudžba` : t.name,
-      }, s(t.shape === 'round' ? 'ellipse' : 'rect', { class: 'body', rx: 8 }), label, s('circle', { class: 'handle', r: 10 }));
+      }, s('g', { class: 'chairs' }), s(t.shape === 'round' ? 'ellipse' : 'rect', { class: 'body', rx: 8 }), label, s('circle', { class: 'handle', r: 10 }));
       layer.append(g);
       placeShape(g, t);
       if (focused === t.id) g.focus();
@@ -334,7 +365,7 @@ $('floor').addEventListener('keydown', (e) => {
   else if (e.key === 'Delete') { selectTable(id); confirmRemoveTable(t); }
 });
 document.querySelector('.tools').addEventListener('click', async (e) => {
-  const { add } = e.target.dataset;
+  const add = e.target.closest('[data-add]')?.dataset.add;
   if (add) {
     const id = await run('addTable', { shape: add });
     if (id) { selectTable(id); $('table-name')?.select(); }
@@ -494,6 +525,11 @@ async function goOnline() {
   } catch (err) { toast(err.message); }
 }
 
+const alertSwitch = (key, label, hint) => h('label', { className: 'switch wide' },
+  h('span', {}, h('b', {}, label), h('small', {}, hint)),
+  h('input', { type: 'checkbox', role: 'switch', checked: S.settings[key], 'aria-label': label, onchange: (e) => run('updateSettings', { [key]: e.target.checked }) }),
+  h('i', { 'aria-hidden': 'true' }));
+
 function renderSettings() {
   const { settings, connection } = S;
   const save = (values, done) => async (e) => {
@@ -517,10 +553,19 @@ function renderSettings() {
     h('div', { id: 'connection' }),
     h('form', { onsubmit: save(() => ({ barName: barName.value, currency: currency.value }), 'Podaci o baru su spremljeni') },
       h('h1', {}, 'Bar'), field('Ime', barName, 'Gosti ga vide na vrhu cjenika i na isprintanim QR kodovima.'),
-      field('Valuta', currency, 'Oznaka od tri slova, na primjer EUR'), h('button', { className: 'main' }, 'Spremi podatke o baru'),
-      h('label', { className: 'switch' }, h('input', {
-        type: 'checkbox', role: 'switch', checked: settings.sound, onchange: (e) => run('updateSettings', { sound: e.target.checked }),
-      }), h('i', { 'aria-hidden': 'true' }), 'Zvučni signal za nove narudžbe')),
+      field('Valuta', currency, 'Oznaka od tri slova, na primjer EUR'), h('button', { className: 'main' }, 'Spremi podatke o baru')),
+    h('div', {}, h('h1', {}, 'Obavijesti o novim narudžbama'),
+      alertSwitch('popup', 'Obavijest na zaslonu', 'Ostaje iznad drugih programa dok je ne kliknete. Ne prikazuje se ako već gledate narudžbe.'),
+      alertSwitch('flash', 'Bljesak zaslona', 'Cijeli zaslon tri puta polako zasvijetli.'),
+      alertSwitch('sound', 'Zvučni signal', 'Provjerite je li zvuk na računalu uključen.'),
+      h('button', {
+        onclick: () => {
+          const { sound, flash, popup } = S.settings;
+          if (!sound && !flash && !popup) { toast('Najprije uključite barem jednu obavijest.'); return; }
+          if (sound) chime();
+          run('testAlert');
+        },
+      }, 'Isprobaj')),
     h('form', { onsubmit: save(() => ({ mode: mode.value, lanAddress: lan.value, port: Number(port.value) }), 'Mreža je spremljena') },
       h('h1', {}, 'Napredno'),
       field('Kako se gosti povezuju', mode, 'Preko Wi-Fija mobiteli prvi put prikažu sigurnosno upozorenje. Nakon promjene treba ponovno isprintati QR kodove.'),
@@ -595,4 +640,5 @@ function update(next) {
   renderConnection();
 }
 bar.onState(update);
+bar.onOpenOrders(() => { if (S) show('orders'); });
 call('ready').then(update);
