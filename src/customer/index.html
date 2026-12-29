@@ -10,6 +10,8 @@
 <body>
 <header class="top"><h1 id="bar"></h1><p id="table"></p></header>
 <p id="banner" class="banner" role="status" hidden></p>
+<div id="calls" class="calls" hidden><button id="call-help">Pozovi konobara</button><button id="call-bill">Želim platiti</button></div>
+<section id="mine" class="mine" aria-live="polite" aria-labelledby="mine-title" hidden><h2 id="mine-title">Vaše narudžbe</h2><ul id="mine-list"></ul></section>
 <nav id="types" class="types" aria-label="Filtriraj po vrsti" hidden></nav>
 <main id="menu"><p class="message">Učitavanje cjenika…</p></main>
 <div id="basket" class="basket" hidden><button id="open-review"><span id="basket-count"></span><span>Pregledaj narudžbu</span><span id="basket-total"></span></button></div>
@@ -22,6 +24,8 @@
     <p class="total"><span>Ukupno</span><span id="total"></span></p>
     <label class="field" for="name">Vaše ime</label>
     <input id="name" maxlength="40" autocomplete="given-name" enterkeyhint="done">
+    <label class="field" for="note">Napomena <small>(nije obavezno)</small></label>
+    <textarea id="note" maxlength="140" rows="2" placeholder="Na primjer: bez leda"></textarea>
     <fieldset><legend>Kako ćete platiti?</legend>
       <label><input type="radio" name="payment" value="cash"><span>Gotovina</span></label>
       <label><input type="radio" name="payment" value="card"><span>Kartica</span></label>
@@ -38,6 +42,19 @@
   <p id="sent-text"></p>
   <ul id="sent-lines"></ul>
   <button id="again" class="send">Natrag na cjenik</button>
+</dialog>
+<dialog id="call" aria-labelledby="call-title">
+  <form id="call-form" novalidate>
+    <h2 id="call-title"></h2>
+    <p id="call-text"></p>
+    <fieldset id="call-payment"><legend>Kako ćete platiti?</legend>
+      <label><input type="radio" name="bill" value="cash"><span>Gotovina</span></label>
+      <label><input type="radio" name="bill" value="card"><span>Kartica</span></label>
+    </fieldset>
+    <p id="call-error" class="error" role="alert" hidden></p>
+    <button id="call-send" class="send"></button>
+    <button type="button" id="call-close" class="plain">Odustani</button>
+  </form>
 </dialog>
 <noscript><p class="message">Za naručivanje uključite JavaScript u pregledniku.</p></noscript>
 <script src="/assets/money.js"></script>

@@ -145,3 +145,106 @@ test('data from the English version is translated, but nothing typed by hand', (
   assert.equal(data.tables[0].name, 'Stol 1');
   assert.equal(data.orders[0].tableName, 'Stol 1');
 });
+
+test('calls wait in line once per table, even while orders are paused', () => {
+  const { store, table } = barWithMenu();
+  store.updateSettings({ accepting: false });
+  const call = (over) => store.placeCall(table, { requestId: `call-${Math.random()}`.replace('.', '').padEnd(20, '0'), kind: 'help', ...over });
+  const { order: first } = call();
+  assert.equal(call().repeated, true);
+  assert.equal(call({ kind: 'bill', payment: 'card' }).repeated, false);
+  assert.throws(() => call({ kind: 'bill' }));
+  assert.throws(() => call({ kind: 'order' }));
+  store.setDone({ id: first.id, done: true });
+  assert.equal(call().repeated, false);
+  assert.equal(store.summary().day.orders, 0, 'calls are not sales');
+});
+
+test('a phone sees the progress of its own requests only', () => {
+  const { store, table, beer } = barWithMenu();
+  const other = store.addTable({ shape: 'round' });
+  const mine = order(beer, { note: ' bez leda ' });
+  const { order: made } = store.placeOrder(table, mine);
+  store.placeOrder(table, order(beer));
+  assert.equal(made.note, 'bez leda');
+  const status = () => store.statusOf(table, [mine.requestId]).map((e) => e.status);
+  assert.deepEqual(status(), ['received']);
+  store.setComing({ id: made.id, coming: true });
+  assert.deepEqual(status(), ['coming']);
+  store.setDone({ id: made.id, done: true });
+  assert.deepEqual(status(), ['done']);
+  assert.deepEqual(store.statusOf(other, [mine.requestId]), []);
+  assert.throws(() => store.statusOf(table, 'x'));
+});
+
+test('daily totals follow done, undo and cancel, and outlive the orders', () => {
+  const { dir, store, table, beer } = barWithMenu();
+  const make = (over) => store.placeOrder(table, order(beer, over)).order.id;
+  const [a, b, c] = [make(), make({ payment: 'cash' }), make()];
+  for (const id of [a, b]) store.setDone({ id, done: true });
+  store.setDone({ id: a, done: true });
+  store.setDone({ id: c, done: true, cancelled: true });
+  const { day } = store.summary();
+  assert.deepEqual([day.orders, day.cash, day.card, day.items], [2, 900, 900, [{ name: 'Pale ale', quantity: 4, total: 1800 }]]);
+  store.setDone({ id: b, done: false });
+  store.setDone({ id: c, done: false });
+  assert.equal(store.summary().day.orders, 1);
+  const later = new Store(path.join(dir, 'bar.json'), () => Date.now() + 30 * 3600_000);
+  assert.equal(later.data.orders.filter((o) => o.id === a).length, 0);
+  assert.equal(later.data.days[0].card, 900);
+  assert.ok(!JSON.stringify(later.data.days).includes('Anna'));
+});
+
+test('orders after midnight belong to the evening before', () => {
+  const { dayOf } = require('../src/main/store');
+  assert.equal(dayOf(new Date(2026, 11, 31, 23, 0)), '2026-12-31');
+  assert.equal(dayOf(new Date(2027, 0, 1, 2, 30)), '2026-12-31');
+  assert.equal(dayOf(new Date(2027, 0, 1, 7, 0)), '2027-01-01');
+});
+
+test('data from version 2 gets its daily totals', () => {
+  const { dir, store, table, beer } = barWithMenu();
+  const { order: made } = store.placeOrder(table, order(beer));
+  store.setDone({ id: made.id, done: true });
+  const old = structuredClone(store.data);
+  old.version = 2;
+  delete old.days;
+  for (const o of old.orders) for (const k of ['kind', 'note', 'comingAt', 'cancelled']) delete o[k];
+  fs.writeFileSync(path.join(dir, 'bar.json'), JSON.stringify(old));
+  const again = new Store(path.join(dir, 'bar.json'));
+  assert.equal(again.summary().day.orders, 1);
+  assert.equal(again.data.tables[0].token, table.token);
+});
+
+test('import adds new items, updates prices and removes nothing', () => {
+  const { store, beers } = barWithMenu();
+  const result = store.importItems({ fallback: beers, items: [
+    { name: 'pale ALE', price: 480 }, { name: 'Stout', price: 520 }, { name: 'Lager', price: 300 }, { name: 'Mojito', price: 800, category: 'Kokteli' }, { name: 'Spritz', price: 700, category: 'kokteli' }] });
+  assert.deepEqual(result, { added: 3, updated: 1, unchanged: 1 });
+  assert.equal(store.data.items.find((i) => i.name === 'Pale ale').price, 480);
+  assert.equal(store.data.categories.filter((c) => c.name === 'Kokteli').length, 1);
+  const before = structuredClone(store.data);
+  assert.throws(() => store.importItems({ fallback: beers, items: [{ name: 'A', price: 1 }, { name: 'B', price: -1 }] }));
+  assert.deepEqual(store.data, before);
+});
+
+test('a backup restores on another computer with the same QR codes', () => {
+  const { store, table, beer } = barWithMenu();
+  store.updateSettings({ barName: 'Kod Ive' });
+  store.setDone({ id: store.placeOrder(table, order(beer)).order.id, done: true });
+  const copy = JSON.parse(JSON.stringify(store.backup()));
+  assert.ok(!JSON.stringify(copy).includes('Anna'));
+  const fresh = barWithMenu().store;
+  assert.deepEqual(fresh.restore(copy), { tables: 1, items: 2 });
+  assert.equal(fresh.tableByToken(table.token).name, 'Stol 1');
+  assert.equal(fresh.data.settings.barName, 'Kod Ive');
+  assert.equal(fresh.summary().day.orders, 1);
+  const before = structuredClone(fresh.data);
+  for (const spoil of [(c) => { c.app = 'x'; }, (c) => { c.items[0].price = -1; }, (c) => { c.items[0].categoryId = 'x'; }, (c) => { c.tables[0].token = 'x'; },
+    (c) => { c.tables.push(c.tables[0]); }, (c) => { c.tables = null; }, (c) => { c.items = [null]; }]) {
+    const bad = structuredClone(copy);
+    spoil(bad);
+    assert.throws(() => fresh.restore(bad), { name: 'Error' });
+  }
+  assert.deepEqual(fresh.data, before);
+});

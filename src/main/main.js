@@ -1,6 +1,7 @@
 'use strict';
 const path = require('node:path');
 const fs = require('node:fs/promises');
+const { TextDecoder } = require('node:util');
 const { pathToFileURL } = require('node:url');
 const { app, BrowserWindow, dialog, ipcMain, net, powerSaveBlocker, safeStorage, session, shell, Menu } = require('electron');
 const { Alerts } = require('./alerts');
@@ -194,6 +195,15 @@ function openOrders() {
   win.webContents.send('bar:open-orders');
 }
 
+async function openFile(title, filters) {
+  const { canceled, filePaths } = await dialog.showOpenDialog(win, { title, filters, properties: ['openFile'] });
+  if (canceled || !filePaths[0]) return null;
+  if ((await fs.stat(filePaths[0])).size > 10_000_000) throw new UserError('Datoteka je prevelika.');
+  const file = await fs.readFile(filePaths[0]);
+  if (file.length < 2) throw new UserError('Datoteka je prazna.');
+  return file;
+}
+
 const ACTIONS = {
   viewing({ tab }) {
     visibleTab = tab;
@@ -213,7 +223,37 @@ const ACTIONS = {
   setAvailable: (p) => store.setAvailable(p),
   removeItem: (p) => store.removeItem(p),
   move: (p) => store.move(p),
-  setDone: (p) => store.setDone(p),
+  setDone: (p) => { store.setDone(p); },
+  setComing: (p) => { store.setComing(p); },
+  summary: (p) => store.summary(p),
+  importItems: (p) => store.importItems(p),
+  async readPriceList() {
+    const file = await openFile('Odaberite popis artikala', [{ name: 'CSV ili tekst', extensions: ['csv', 'txt', 'tsv'] }, { name: 'Sve datoteke', extensions: ['*'] }]);
+    if (!file) return null;
+    if (file.subarray(0, 2).toString('latin1') === 'PK' || file.readUInt16BE(0) === 0xd0cf) {
+      throw new UserError('To je Excel datoteka. Otvorite je, označite i kopirajte ćelije pa ih zalijepite ovdje.');
+    }
+    if (file.readUInt16BE(0) === 0xfffe) return new TextDecoder('utf-16le').decode(file);
+    // Older Croatian programs save č, ć, š, ž and đ in the Windows-1250 code page.
+    try { return new TextDecoder('utf-8', { fatal: true }).decode(file); } catch { return new TextDecoder('windows-1250').decode(file); }
+  },
+  async saveBackup() {
+    const copy = store.backup();
+    const { canceled, filePath } = await dialog.showSaveDialog(win, {
+      title: 'Spremi sigurnosnu kopiju', filters: [{ name: 'Sigurnosna kopija', extensions: ['json'] }],
+      defaultPath: path.join(app.getPath('documents'), `Bar Narudzbe - kopija ${copy.savedAt.slice(0, 10)}.json`),
+    });
+    if (canceled) return false;
+    await fs.writeFile(filePath, JSON.stringify(copy, null, 1), { mode: 0o600 });
+    return true;
+  },
+  async restoreBackup() {
+    const file = await openFile('Odaberite sigurnosnu kopiju', [{ name: 'Sigurnosna kopija', extensions: ['json'] }]);
+    if (!file) return null;
+    let copy;
+    try { copy = JSON.parse(file.toString('utf8')); } catch { throw new UserError('Ova datoteka nije ispravna sigurnosna kopija.'); }
+    return store.restore(copy);
+  },
   async updateSettings(p) {
     const changed = store.updateSettings(p);
     if (changed.mode === 'wifi' && store.data.settings.publicUrl) await unpublish().catch(console.error);
@@ -330,9 +370,9 @@ app.whenReady().then(async () => {
   }
   store.on('change', (kind, result) => {
     pushState();
-    if (kind !== 'orders') return;
+    if (kind !== 'orders' && kind !== 'placed') return;
     alerts.keepOnly(new Set(store.openOrders().map((o) => o.id)));
-    if (!result?.createdAt) return;
+    if (kind !== 'placed') return;
     alerts.notify(result);
     if (!win.isDestroyed() && !win.isFocused()) win.flashFrame(true);
   });

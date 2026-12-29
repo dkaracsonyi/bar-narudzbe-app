@@ -134,3 +134,19 @@ test('the certificate is kept until the address changes', async () => {
   assert.equal((await getCertificate(file, ['192.168.1.5'], vault)).cert, a.cert);
   assert.notEqual((await getCertificate(file, ['192.168.1.6'], vault)).cert, a.cert);
 });
+
+test('calls and progress work over the network without revealing other orders', async () => {
+  const bar = await start();
+  const send = (action, body, headers = {}) => bar.ask(`/api/t/${bar.table.token}/${action}`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
+  const id = 'c'.repeat(20);
+  assert.equal((await send('calls', { requestId: id, kind: 'bill', payment: 'cash' })).status, 201);
+  await bar.post(order(bar.beer));
+  const { json } = await send('status', { requestIds: [id] });
+  assert.deepEqual(json.entries.map((e) => [e.kind, e.status]), [['bill', 'received']]);
+  assert.equal((await send('status', { requestIds: Array(21).fill(id) })).status, 400);
+  assert.equal((await send('status', null)).status, 400);
+  assert.equal((await send('calls', { requestId: id, kind: 'help' }, { origin: 'https://evil.example' })).status, 403);
+  assert.equal((await bar.ask(`/api/t/${bar.table.token}/calls`)).status, 405);
+  for (let i = 0; i < 8; i++) await send('calls', { requestId: id, kind: 'help' });
+  assert.equal((await send('calls', { requestId: id, kind: 'help' })).status, 429);
+});

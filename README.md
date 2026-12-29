@@ -18,6 +18,26 @@ To se radi samo jednom. Gosti ne trebaju ništa instalirati ni potvrđivati.
 4. **Tlocrt → Spremi sve QR kodove**: isprintajte PDF i stavite po jedan kod na svaki stol. To napravite na kraju, jer kodovi sadrže internetsku adresu.
 5. Naručite nešto svojim mobitelom, s isključenim Wi-Fijem, da provjerite radi li sve.
 
+## Narudžbe i pozivi
+
+- **Stižem** (nije obavezno): gost na mobitelu vidi da je konobar na putu. **Gotovo** uklanja narudžbu s popisa.
+- **Otkaži** uklanja lažnu ili pogrešnu narudžbu. Ona se ne računa u promet.
+- Gosti mogu i pozvati konobara ili zatražiti račun. Pozivi čekaju u istom redu kao narudžbe i rade i kad su narudžbe pauzirane.
+
+## Uvoz cjenika iz blagajne
+
+1. U programu blagajne izvezite popis artikala kao **CSV** ili **Excel** (često pod Artikli, Šifrarnik ili Izvještaji).
+2. U aplikaciji otvorite **Cjenik → Uvezi cjenik**.
+3. Odaberite CSV datoteku ili u Excelu kopirajte ćelije i zalijepite ih.
+4. Provjerite stupce i pritisnite **Uvezi**.
+
+Novi artikli se dodaju, a postojećima (po imenu) mijenja se cijena. Ništa se ne briše, pa uvoz možete ponoviti nakon svake promjene cijena.
+
+## Promet i sigurnosna kopija
+
+- **Promet** po danima zbraja gotove narudžbe, bez imena gostiju. Dan traje do 6 ujutro. Ne zamjenjuje blagajnu ni račune.
+- **Postavke → Sigurnosna kopija** sprema stolove, QR kodove, cjenik i promet. Na novom računalu isprintani kodovi rade samo ako i internetska adresa ostane ista; inače ih ponovno isprintajte.
+
 ## Obavijesti o novim narudžbama
 
 U **Postavkama** možete zasebno uključiti ili isključiti:
@@ -38,7 +58,7 @@ Gumb **Isprobaj** pokazuje kako izgledaju.
 
 ## Sigurnost
 
-- **Konobarski dio ne postoji na internetu.** Postoji samo u prozoru aplikacije. Mobitel može pročitati cjenik i poslati narudžbu, i ništa drugo.
+- **Konobarski dio ne postoji na internetu.** Postoji samo u prozoru aplikacije. Mobitel može pročitati cjenik, poslati narudžbu, pozvati konobara i vidjeti stanje svojih narudžbi, i ništa drugo.
 - Veza je uvijek šifrirana (HTTPS). Promet prolazi kroz Tailscale, ali se dešifrira tek na računalu u baru.
 - Kod svakog stola je nasumičan i ne može se pogoditi. Ako netko naručuje pomoću fotografije koda, odaberite **Zamijeni QR kod**.
 - Cijene uvijek dolaze iz cjenika u baru, nikad s mobitela. Broj narudžbi i zahtjeva je ograničen.

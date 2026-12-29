@@ -2,8 +2,8 @@
 /*
  * The only part of the app that phones can reach.
  *
- * It can do exactly three things for someone holding a table's QR code: show the menu,
- * stream menu changes, and place an order. There is no waiter page, login or admin
+ * All it can do for someone holding a table's QR code: show the menu, stream menu changes,
+ * place an order or call the waiter, and tell a phone how its own requests are doing. There is no waiter page, login or admin
  * route here to attack; the waiter's window talks to the app inside this computer only.
  */
 const https = require('node:https');
@@ -73,6 +73,7 @@ function createCustomerServer({ store, cert, key, limits = {} }) {
   const requests = new RateLimit(limits.requests ?? 400, 600);
   const ordersByAddress = new RateLimit(limits.orders ?? 40, 40);
   const ordersByTable = new RateLimit(limits.ordersPerTable ?? 8, 6);
+  const callsByTable = new RateLimit(limits.callsPerTable ?? 6, 4);
   const streams = new Set();
   const socketsByAddress = new Map();
 
@@ -155,24 +156,25 @@ function createCustomerServer({ store, cert, key, limits = {} }) {
     // The page is the same for any code; it explains itself if the code is no longer valid.
     if (reading && /^\/t\/[\w-]{1,64}$/.test(pathname)) return send(res, 200, PAGE.body, PAGE.type);
 
-    const match = /^\/api\/t\/([\w-]{22})\/(menu|events|orders)$/.exec(pathname);
+    const match = /^\/api\/t\/([\w-]{22})\/(menu|events|orders|calls|status)$/.exec(pathname);
     if (!match) return fail(res, 404, 'Nije pronađeno.', 'not_found');
     const [, token, action] = match;
     const table = store.tableByToken(token);
     if (!table) return fail(res, 404, 'Ovaj QR kod više ne vrijedi. Zatražite novi od konobara.', 'bad_code');
 
-    if (action === 'orders') {
+    if (action === 'orders' || action === 'calls' || action === 'status') {
       if (req.method !== 'POST') return fail(res, 405, 'Nije dopušteno.', 'method');
       if (!sameOrigin(req)) return fail(res, 403, 'Nije dopušteno.', 'origin');
       if (!/^application\/json\b/i.test(req.headers['content-type'] || '')) return fail(res, 415, 'Nije dopušteno.', 'type');
-      if (!ordersByAddress.allow(clientAddress(req)) || !ordersByTable.allow(table.id)) {
+      if (action !== 'status' && (!ordersByAddress.allow(clientAddress(req)) || !(action === 'calls' ? callsByTable : ordersByTable).allow(table.id))) {
         return fail(res, 429, 'Odavde je upravo poslano mnogo narudžbi. Pričekajte minutu pa pokušajte ponovno.', 'slow_down');
       }
       const input = await readJson(req);
       // The code may have been replaced while the order was still arriving.
       const current = store.tableByToken(token);
       if (!current) return fail(res, 404, 'Ovaj QR kod više ne vrijedi. Zatražite novi od konobara.', 'bad_code');
-      const { order, repeated } = store.placeOrder(current, input);
+      if (action === 'status') return send(res, 200, { entries: store.statusOf(current, input?.requestIds) });
+      const { order, repeated } = action === 'calls' ? store.placeCall(current, input) : store.placeOrder(current, input);
       return send(res, repeated ? 200 : 201, { number: order.number, table: order.tableName });
     }
     if (req.method !== 'GET') return fail(res, 405, 'Nije dopušteno.', 'method');
@@ -209,8 +211,13 @@ function createCustomerServer({ store, cert, key, limits = {} }) {
   server.on('clientError', (err, socket) => { if (socket.writable) socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n'); });
   server.on('tlsClientError', () => {}); // expected: phones that have not accepted the certificate yet
 
-  function onChange(kind) {
-    if (kind === 'orders') return;
+  function onChange(kind, result) {
+    if (kind === 'orders' || kind === 'placed') {
+      // Only a nudge: each phone then asks about its own requests.
+      const table = result && store.data.tables.find((t) => t.id === result.tableId);
+      for (const stream of streams) if (!result || table?.token === stream.token) push(stream, 'progress', {});
+      return;
+    }
     for (const stream of streams) {
       const table = store.tableByToken(stream.token);
       if (table) push(stream, 'menu', menuFor(table));
@@ -220,7 +227,7 @@ function createCustomerServer({ store, cert, key, limits = {} }) {
   store.on('change', onChange);
 
   const timer = setInterval(() => {
-    for (const limit of [requests, ordersByAddress, ordersByTable]) limit.sweep();
+    for (const limit of [requests, ordersByAddress, ordersByTable, callsByTable]) limit.sweep();
     for (const { res } of streams) {
       // Drop phones that stopped reading instead of letting data pile up.
       if (res.writableLength > 1_000_000) res.destroy(); else res.write(': still here\n\n');

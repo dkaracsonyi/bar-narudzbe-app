@@ -8,10 +8,20 @@ const { UserError, text, int, oneOf, bool } = require('./validate');
 const FLOOR = { width: 1200, height: 760 };
 const LIMITS = {
   lines: 30, quantity: 20, openPerTable: 12, openTotal: 300,
-  tables: 150, categories: 40, items: 500,
+  tables: 150, categories: 60, items: 1000, note: 140,
 };
 const KEEP_DONE_MS = 24 * 60 * 60 * 1000;
 const SIZES = { round: [100, 100], square: [100, 100], long: [200, 100], fixture: [320, 60] };
+
+// A bar's day runs past midnight: until six in the morning it still counts as the evening before.
+const DAY_STARTS_AT = 6;
+const KEEP_DAYS = 400;
+function dayOf(time) {
+  const d = new Date(time);
+  d.setHours(d.getHours() - DAY_STARTS_AT);
+  const two = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+}
 
 const id = () => crypto.randomUUID();
 // 128 random bits: a table's address can only be learned from its QR code.
@@ -19,12 +29,13 @@ const newToken = () => crypto.randomBytes(16).toString('base64url');
 
 function defaults() {
   return {
-    version: 2,
+    version: 3,
     nextOrderNumber: 1,
     tables: [],
     categories: ['Topli napitci', 'Gazirana pića', 'Piva', 'Vina', 'Žestoka pića'].map((name) => ({ id: id(), name })),
     items: [],
     orders: [],
+    days: [], // totals only, never names of guests
     settings: {
       barName: 'Moj bar', currency: 'EUR', accepting: true, sound: true, flash: true, popup: true,
       port: 8443, mode: 'online', lanAddress: '', publicUrl: '', printedBase: '',
@@ -33,6 +44,41 @@ function defaults() {
 }
 
 // Version 1 was in English: rename what it created itself, never what someone typed.
+function upgrade(data) {
+  const next = translate(data);
+  if (next.version >= 3) return next;
+  // Version 2 had no daily totals: start them from the finished orders that are still here.
+  for (const o of next.orders) {
+    Object.assign(o, { kind: 'order', note: '', comingAt: null, cancelled: false });
+    if (o.doneAt) count(next.days, o, 1);
+  }
+  return { ...next, version: 3 };
+}
+
+// Adds a finished order to its day, or takes it out again (sign -1).
+function count(days, order, sign) {
+  if (order.kind !== 'order' || order.cancelled) return;
+  const date = dayOf(order.createdAt);
+  let day = days.find((d) => d.date === date);
+  if (!day) {
+    if (sign < 0) return;
+    day = { date, orders: 0, cash: 0, card: 0, items: [] };
+    days.push(day);
+    days.sort((a, b) => (a.date < b.date ? -1 : 1));
+    days.splice(0, Math.max(0, days.length - KEEP_DAYS));
+  }
+  day.orders += sign;
+  day[order.payment] += sign * order.total;
+  for (const line of order.items) {
+    let item = day.items.find((i) => i.name === line.name);
+    if (!item) { item = { name: line.name, quantity: 0, total: 0 }; day.items.push(item); }
+    item.quantity += sign * line.quantity;
+    item.total += sign * line.quantity * line.price;
+  }
+  day.items = day.items.filter((i) => i.quantity > 0);
+  if (day.orders <= 0) days.splice(days.indexOf(day), 1);
+}
+
 function translate(data) {
   if (data.version >= 2) return data;
   const types = { 'Hot drinks': 'Topli napitci', Sodas: 'Gazirana pića', Beers: 'Piva', Wine: 'Vina', Liquors: 'Žestoka pića' };
@@ -60,7 +106,7 @@ class Store extends EventEmitter {
         const data = JSON.parse(fs.readFileSync(file, 'utf8'));
         const base = defaults();
         if (!Array.isArray(data.tables) || !Array.isArray(data.orders)) throw new Error('bad shape');
-        return translate({ ...base, ...data, settings: { ...base.settings, ...data.settings } });
+        return upgrade({ ...base, ...data, settings: { ...base.settings, ...data.settings } });
       } catch (err) {
         if (err.code === 'ENOENT') continue;
         damaged = true;
@@ -276,6 +322,7 @@ class Store extends EventEmitter {
     if (!input || typeof input !== 'object') throw new UserError('Narudžba nije ispravna.');
     const customer = text(input.name, 'Vaše ime', { max: 40 });
     const payment = oneOf(input.payment, 'Plaćanje', ['cash', 'card']);
+    const note = text(input.note ?? '', 'Napomena', { max: LIMITS.note, required: false });
     if (typeof input.requestId !== 'string' || !/^[\w-]{16,64}$/.test(input.requestId)) {
       throw new UserError('Narudžba nije ispravna.');
     }
@@ -289,7 +336,7 @@ class Store extends EventEmitter {
     if (new Set(wanted.map((l) => l.id)).size !== wanted.length) throw new UserError('Narudžba nije ispravna.');
 
     // A phone that lost its connection may send the same order again: record it once.
-    const fingerprint = crypto.createHash('sha256').update(JSON.stringify([customer, payment, wanted])).digest('hex');
+    const fingerprint = crypto.createHash('sha256').update(JSON.stringify([customer, payment, wanted, note])).digest('hex');
     const earlier = this.data.orders.find((o) => o.requestId === input.requestId && o.tableId === table.id);
     if (earlier) {
       if (earlier.fingerprint === fingerprint) return { order: earlier, repeated: true };
@@ -298,7 +345,7 @@ class Store extends EventEmitter {
 
     if (!this.data.settings.accepting) throw new UserError('Bar trenutačno ne prima narudžbe.', 'closed');
     const open = this.openOrders();
-    if (open.length >= LIMITS.openTotal || open.filter((o) => o.tableId === table.id).length >= LIMITS.openPerTable) {
+    if (open.length >= LIMITS.openTotal || open.filter((o) => o.kind === 'order' && o.tableId === table.id).length >= LIMITS.openPerTable) {
       throw new UserError('Ovaj stol već ima mnogo narudžbi na čekanju. Pričekajte konobara.', 'too_many');
     }
 
@@ -311,9 +358,9 @@ class Store extends EventEmitter {
       return { name: item.name, quantity: line.quantity, price: item.price };
     });
 
-    const order = this.#change('orders', (d) => {
+    const order = this.#change('placed', (d) => {
       const created = {
-        id: id(), number: d.nextOrderNumber++, requestId: input.requestId, fingerprint,
+        id: id(), kind: 'order', note, comingAt: null, cancelled: false, number: d.nextOrderNumber++, requestId: input.requestId, fingerprint,
         tableId: table.id, tableName: table.name, customer, payment, items: lines,
         total: lines.reduce((sum, l) => sum + l.price * l.quantity, 0),
         createdAt: this.now(), doneAt: null,
@@ -324,9 +371,165 @@ class Store extends EventEmitter {
     return { order, repeated: false };
   }
 
-  setDone({ id: orderId, done }) {
+  // A guest asks for the waiter ('help') or the bill ('bill'). It waits in line with the orders.
+  placeCall(table, input) {
+    if (!input || typeof input !== 'object') throw new UserError('Zahtjev nije ispravan.');
+    const kind = oneOf(input.kind, 'Zahtjev', ['help', 'bill']);
+    const payment = kind === 'bill' ? oneOf(input.payment, 'Plaćanje', ['cash', 'card']) : null;
+    if (typeof input.requestId !== 'string' || !/^[\w-]{16,64}$/.test(input.requestId)) throw new UserError('Zahtjev nije ispravan.');
+    const same = this.data.orders.find((o) => o.tableId === table.id && (o.requestId === input.requestId || (o.kind === kind && !o.doneAt)));
+    if (same) return { order: same, repeated: true };
+    if (this.openOrders().length >= LIMITS.openTotal) throw new UserError('Previše je zahtjeva na čekanju. Pozovite konobara osobno.', 'too_many');
+    const order = this.#change('placed', (d) => {
+      const created = {
+        id: id(), kind, note: '', comingAt: null, cancelled: false, number: d.nextOrderNumber++, requestId: input.requestId, fingerprint: '',
+        tableId: table.id, tableName: table.name, customer: '', payment, items: [], total: 0, createdAt: this.now(), doneAt: null,
+      };
+      d.orders.push(created);
+      return created;
+    });
+    return { order, repeated: false };
+  }
+
+  // What a phone may know: only the requests whose secret ids it made itself, at its own table.
+  statusOf(table, requestIds) {
+    if (!Array.isArray(requestIds) || requestIds.length > 20) throw new UserError('Zahtjev nije ispravan.');
+    const recent = this.now() - 15 * 60_000;
+    return this.data.orders
+      .filter((o) => o.tableId === table.id && requestIds.includes(o.requestId) && (!o.doneAt || o.doneAt > recent))
+      .map((o) => ({
+        requestId: o.requestId, kind: o.kind, payment: o.payment,
+        status: o.cancelled ? 'cancelled' : o.doneAt ? 'done' : o.comingAt ? 'coming' : 'received',
+        items: o.items.map(({ name, quantity }) => ({ name, quantity })),
+      }));
+  }
+
+  setComing({ id: orderId, coming }) {
+    bool(coming, 'Stanje');
+    return this.#change('orders', () => {
+      const order = this.#find('orders', orderId, 'Ta narudžba');
+      order.comingAt = coming ? this.now() : null;
+      return order;
+    });
+  }
+
+  // Cancelled orders leave the list too, but don't count in the day's totals.
+  setDone({ id: orderId, done, cancelled = false }) {
     bool(done, 'Stanje');
-    this.#change('orders', () => { this.#find('orders', orderId, 'Ta narudžba').doneAt = done ? this.now() : null; });
+    bool(cancelled, 'Stanje');
+    return this.#change('orders', (d) => {
+      const order = this.#find('orders', orderId, 'Ta narudžba');
+      if (Boolean(order.doneAt) === done) return order;
+      if (!done) count(d.days, order, -1);
+      order.doneAt = done ? this.now() : null;
+      order.cancelled = done && cancelled;
+      if (done) count(d.days, order, 1);
+      return order;
+    });
+  }
+
+  // ---------- Daily totals ----------
+
+  summary({ date } = {}) {
+    const today = dayOf(this.now());
+    const dates = [...new Set([...this.data.days.map((d) => d.date), today])].sort().reverse();
+    const wanted = dates.includes(date) ? date : today;
+    const day = this.data.days.find((d) => d.date === wanted) || { date: wanted, orders: 0, cash: 0, card: 0, items: [] };
+    return { today, dates, day: { ...day, items: [...day.items].sort((a, b) => b.quantity - a.quantity || b.total - a.total) } };
+  }
+
+  // ---------- Import and backup ----------
+
+  // Adds new items and updates the price of those already on the menu. Nothing is removed.
+  importItems({ items, fallback }) {
+    if (!Array.isArray(items) || !items.length) throw new UserError('Nema artikala za uvoz.');
+    if (items.length > LIMITS.items) throw new UserError(`Odjednom se može uvesti najviše ${LIMITS.items} artikala.`);
+    const clean = items.map((i) => ({
+      name: text(i?.name, 'Ime artikla', { max: 60 }), price: int(i.price, 'Cijena', 0, 100_000_000),
+      category: text(i.category ?? '', 'Ime vrste', { max: 30, required: false }),
+      description: text(i.description ?? '', 'Opis', { max: 160, required: false }),
+    }));
+    const key = (s) => s.toLocaleLowerCase('hr');
+    return this.#change('menu', (d) => {
+      const result = { added: 0, updated: 0, unchanged: 0 };
+      const types = new Map(d.categories.map((c) => [key(c.name), c]));
+      const known = new Map(d.items.map((i) => [key(i.name), i]));
+      for (const row of clean) {
+        const existing = known.get(key(row.name));
+        if (existing) {
+          const description = row.description || existing.description;
+          if (existing.price === row.price && existing.description === description) result.unchanged++;
+          else { Object.assign(existing, { price: row.price, description }); result.updated++; }
+          continue;
+        }
+        let type = row.category ? types.get(key(row.category)) : this.#find('categories', fallback, 'Ta vrsta');
+        if (!type) {
+          if (d.categories.length >= LIMITS.categories) throw new UserError('U popisu je previše vrsta. Provjerite jeste li odabrali pravi stupac.');
+          type = { id: id(), name: row.category };
+          d.categories.push(type);
+          types.set(key(row.category), type);
+        }
+        if (d.items.length >= LIMITS.items) throw new UserError(`Cjenik može imati najviše ${LIMITS.items} artikala.`);
+        const item = { id: id(), name: row.name, description: row.description, price: row.price, categoryId: type.id, available: true };
+        d.items.push(item);
+        known.set(key(row.name), item);
+        result.added++;
+      }
+      return result;
+    });
+  }
+
+  backup() {
+    const { tables, categories, items, days, settings: { barName, currency } } = this.data;
+    return { app: 'bar-narudzbe', format: 1, savedAt: new Date(this.now()).toISOString(), barName, currency, tables, categories, items, days };
+  }
+
+  // Everything in the file is checked before anything here is replaced. Waiting orders stay.
+  restore(file) {
+    const bad = () => new UserError('Ova datoteka nije ispravna sigurnosna kopija.');
+    if (!file || file.app !== 'bar-narudzbe' || file.format !== 1) throw bad();
+    const list = (value, max) => { if (!Array.isArray(value) || value.length > max) throw bad(); return value; };
+    const key = (value) => { if (typeof value !== 'string' || !/^[\w-]{1,64}$/.test(value)) throw bad(); return value; };
+    const unique = (values) => { if (new Set(values).size !== values.length) throw bad(); };
+    const amount = (value) => int(value, 'Iznos', 0, Number.MAX_SAFE_INTEGER);
+
+    const categories = list(file.categories, LIMITS.categories).map((c) => ({ id: key(c?.id), name: text(c.name, 'Ime vrste', { max: 30 }) }));
+    const types = new Set(categories.map((c) => c.id));
+    const items = list(file.items, LIMITS.items).map((i) => {
+      if (!types.has(i?.categoryId)) throw bad();
+      return {
+        id: key(i.id), categoryId: i.categoryId, name: text(i.name, 'Ime artikla', { max: 60 }), available: bool(i.available, 'Dostupnost'),
+        description: text(i.description ?? '', 'Opis', { max: 160, required: false }), price: int(i.price, 'Cijena', 0, 100_000_000),
+      };
+    });
+    const tables = list(file.tables, LIMITS.tables).map((t) => {
+      const shape = oneOf(t?.shape, 'Oblik', Object.keys(SIZES));
+      if (shape === 'fixture' ? t.token !== null : !/^[\w-]{22}$/.test(t.token)) throw bad();
+      return {
+        id: key(t.id), name: text(t.name, 'Ime stola', { max: 24 }), shape, token: t.token,
+        x: int(t.x, 'Položaj', 0, FLOOR.width), y: int(t.y, 'Položaj', 0, FLOOR.height),
+        w: int(t.w, 'Širina', 60, FLOOR.width), h: int(t.h, 'Visina', 40, FLOOR.height),
+      };
+    });
+    const days = list(file.days ?? [], KEEP_DAYS).map((d) => {
+      if (!/^\d{4}-\d\d-\d\d$/.test(d?.date)) throw bad();
+      return {
+        date: d.date, orders: amount(d.orders), cash: amount(d.cash), card: amount(d.card),
+        items: list(d.items, 5000).map((i) => ({ name: text(i?.name, 'Ime artikla', { max: 60 }), quantity: amount(i.quantity), total: amount(i.total) })),
+      };
+    });
+    for (const l of [categories, items, tables]) unique(l.map((e) => e.id));
+    unique(tables.filter((t) => t.token).map((t) => t.token));
+    unique(days.map((d) => d.date));
+    const barName = text(file.barName, 'Ime bara', { max: 40 });
+    if (!/^[A-Z]{3}$/.test(file.currency)) throw bad();
+
+    try { fs.copyFileSync(this.file, `${this.file}.before-restore`); } catch (err) { if (err.code !== 'ENOENT') throw err; }
+    this.#change('tables', (d) => {
+      Object.assign(d, { categories, items, tables, days: days.sort((a, b) => (a.date < b.date ? -1 : 1)) });
+      Object.assign(d.settings, { barName, currency: file.currency });
+    });
+    return { tables: tables.filter((t) => t.token).length, items: items.length };
   }
 
   // Guests' names are not kept longer than needed.
@@ -373,4 +576,4 @@ class Store extends EventEmitter {
   }
 }
 
-module.exports = { Store, FLOOR, LIMITS };
+module.exports = { Store, FLOOR, LIMITS, dayOf };

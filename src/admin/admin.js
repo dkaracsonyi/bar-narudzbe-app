@@ -1,5 +1,5 @@
 'use strict';
-/* global formatMoney, bar */
+/* global formatMoney, bar, parseTable, guessColumns, toItems */
 const $ = (id) => document.getElementById(id);
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 let S = null; // latest state from the app
@@ -41,7 +41,7 @@ const field = (label, input, hint) => h('label', { className: 'field' }, label, 
 function icon(name) {
   return s('svg', { class: 'icon', 'aria-hidden': 'true' }, s('use', { href: `#i-${name}` }));
 }
-function openForm({ title, body = [], button, danger, submit }) {
+function openForm({ title, body = [], button, danger, submit, wide }) {
   const dialog = $('dialog');
   const error = h('p', { className: 'error', role: 'alert', hidden: true });
   const confirm = h('button', { type: 'submit', className: danger ? 'danger-fill' : 'main' }, button);
@@ -54,6 +54,7 @@ function openForm({ title, body = [], button, danger, submit }) {
     },
   }, h('h2', {}, title), body, error,
   h('div', { className: 'row' }, h('button', { type: 'button', onclick: () => dialog.close() }, 'Odustani'), confirm)));
+  dialog.classList.toggle('wide', Boolean(wide));
   dialog.showModal();
   dialog.querySelector('input, select, textarea')?.select?.();
 }
@@ -69,6 +70,7 @@ function show(name) {
     $(`view-${button.dataset.tab}`).hidden = !on;
   }
   if (name === 'settings') renderSettings();
+  if (name === 'summary') loadSummary();
   if (S) renderHeader();
   run('viewing', { tab: name });
 }
@@ -138,18 +140,25 @@ function waited(order) {
 
 function ticket(order) {
   return h('article', { className: 'ticket', 'data-id': order.id, 'aria-label': `Narudžba ${order.number}` },
-    h('header', {}, h('h2', {}, order.tableName), h('p', { className: 'who' }, order.customer), h('p', { className: 'wait' })),
-    h('ul', { tabIndex: -1 }, order.items.map((l) => h('li', {}, h('b', {}, `${l.quantity}×`), h('span', {}, l.name)))),
+    h('header', {},
+      h('div', { className: 'top' }, h('h2', {}, order.tableName),
+        order.kind === 'order' && h('button', { className: 'cancel danger', 'aria-label': `Otkaži narudžbu: ${order.tableName}, ${order.customer}`, onclick: () => finish(order, true) }, 'Otkaži')),
+      order.customer && h('p', { className: 'who' }, order.customer), h('p', { className: 'wait' })),
+    order.kind !== 'order' && h('p', { className: 'call' }, icon(order.kind === 'bill' ? 'cash' : 'hand'), order.kind === 'bill' ? 'Želi platiti' : 'Zove konobara'),
+    order.kind === 'order' && h('ul', { tabIndex: -1 }, order.items.map((l) => h('li', {}, h('b', {}, `${l.quantity}×`), h('span', {}, l.name)))),
+    order.note && h('p', { className: 'note' }, h('b', {}, 'Napomena: '), order.note),
     h('footer', {},
-      h('p', { className: 'pay' }, h('span', { className: 'how' }, icon(order.payment === 'card' ? 'card' : 'cash'), order.payment === 'card' ? 'Plaća karticom' : 'Plaća gotovinom'),
-        h('span', {}, formatMoney(order.total, S.settings.currency))),
-      h('button', { className: 'main', onclick: () => finish(order) }, 'Gotovo')));
+      order.payment && h('p', { className: 'pay' }, h('span', { className: 'how' }, icon(order.payment === 'card' ? 'card' : 'cash'), order.payment === 'card' ? 'Plaća karticom' : 'Plaća gotovinom'),
+        order.kind === 'order' && h('span', {}, formatMoney(order.total, S.settings.currency))),
+      h('div', { className: 'actions' },
+        h('button', { className: 'coming', onclick: (e) => run('setComing', { id: order.id, coming: e.currentTarget.getAttribute('aria-pressed') !== 'true' }) }, 'Stižem'),
+        h('button', { className: 'main', onclick: () => finish(order) }, 'Gotovo'))));
 }
 
-async function finish(order) {
+async function finish(order, cancelled = false) {
   try {
-    await call('setDone', { id: order.id, done: true });
-    toast(`${order.tableName}, ${order.customer}: gotovo`, 'Vrati', () => run('setDone', { id: order.id, done: false }));
+    await call('setDone', { id: order.id, done: true, cancelled });
+    toast(`${[order.tableName, order.customer].filter(Boolean).join(', ')}: ${cancelled ? 'otkazano' : 'gotovo'}`, 'Vrati', () => run('setDone', { id: order.id, done: false }));
   } catch (err) { toast(err.message); }
 }
 
@@ -165,6 +174,8 @@ function renderOrders() {
     let el = before.get(order.id);
     if (!el) { el = ticket(order); arrived.push(el); }
     el.querySelector('h2').textContent = order.tableName;
+    el.querySelector('.coming').setAttribute('aria-pressed', Boolean(order.comingAt));
+    el.classList.toggle('underway', Boolean(order.comingAt));
     if (rail.children[index] !== el) rail.insertBefore(el, rail.children[index] || null);
   });
 
@@ -471,7 +482,8 @@ function renderMenu() {
   $('types').replaceChildren(...S.categories.map((c) => h('button', {
     'aria-current': c.id === selectedType, onclick: () => { selectedType = c.id; renderMenu(); },
   }, c.name, h('span', {}, String(S.items.filter((i) => i.categoryId === c.id).length)))),
-  h('button', { className: 'add', onclick: () => editType() }, 'Dodaj vrstu'));
+  h('button', { className: 'add', onclick: () => editType() }, 'Dodaj vrstu'),
+  h('button', { className: 'add import', onclick: openImport }, 'Uvezi cjenik'));
 
   if (!type) {
     $('items').replaceChildren(h('h1', {}, 'Još nema vrsta'), h('p', { className: 'blank' }, 'Dodajte vrstu, na primjer piva ili tople napitke, pa u nju dodajte artikle.'));
@@ -513,6 +525,101 @@ function renderMenu() {
           }),
         }, 'Izbriši')))) : [h('p', { className: 'muted blank' }, 'Ovdje još nema ničega. Artikli koje dodate odmah se pojavljuju na mobitelima gostiju.')]));
   if (focus) $('view-menu').querySelector(`[aria-label="${CSS.escape(focus)}"]`)?.focus();
+}
+
+function plural(n, one, few, many) {
+  return `${n} ${{ one, few }[new Intl.PluralRules('hr').select(n)] || many}`;
+}
+
+// Any register can export a list, but each names its columns differently: guess, show the result, let the person correct it.
+function openImport() {
+  const source = h('textarea', { rows: 5, placeholder: 'Zalijepite ovdje', spellcheck: false });
+  const result = h('div', { className: 'import' });
+  const labels = { name: 'Ime', price: 'Cijena', category: 'Vrsta', description: 'Opis' };
+  let rows = [];
+  let header = false;
+  let columns = {};
+  let items = [];
+
+  const fallback = h('select', {}, S.categories.map((c) => h('option', { value: c.id, selected: c.id === selectedType }, c.name)));
+
+  function read() {
+    rows = parseTable(source.value);
+    ({ header, columns } = guessColumns(rows));
+    draw();
+  }
+
+  function draw() {
+    items = [];
+    if (!rows.length) { result.replaceChildren(); return; }
+    const width = Math.max(...rows.slice(0, 60).map((r) => r.length));
+    const title = (i) => (header && rows[0][i]) || `Stupac ${i + 1}: ${rows[header ? 1 : 0]?.[i] || 'prazno'}`;
+    const pickers = Object.entries(labels).map(([key, label]) => {
+      const select = h('select', { onchange: (e) => { columns[key] = Number(e.target.value); draw(); } },
+        h('option', { value: -1 }, 'Nema'), Array.from({ length: width }, (_, i) => h('option', { value: i, selected: columns[key] === i }, title(i).slice(0, 40))));
+      return field(label, select);
+    });
+    const read = toItems(rows, header, columns);
+    items = read.items;
+    const known = new Set(S.items.map((i) => i.name.toLocaleLowerCase('hr')));
+    const existing = items.filter((i) => known.has(i.name.toLocaleLowerCase('hr'))).length;
+    result.replaceChildren(
+      h('h3', {}, 'Provjerite stupce'), h('div', { className: 'pickers' }, pickers),
+      items.length ? h('table', {}, h('tbody', {}, items.slice(0, 5).map((i) => h('tr', {},
+        h('td', {}, i.name), h('td', {}, i.category || '–'), h('td', {}, formatMoney(i.price, S.settings.currency)))))) : '',
+      h('p', { role: 'status' }, items.length
+        ? `Pronađeno: ${plural(items.length, 'artikl', 'artikla', 'artikala')}. Već u cjeniku: ${existing}.${read.skipped ? ` Preskočeno redaka bez imena ili cijene: ${read.skipped}.` : ''}`
+        : 'Nema redaka s imenom i cijenom. Odaberite druge stupce.'),
+      items.some((i) => !i.category) ? field('Vrsta za artikle bez vrste', fallback) : '');
+  }
+  source.addEventListener('input', read);
+
+  openForm({
+    title: 'Uvezi cjenik', button: 'Uvezi', wide: true,
+    body: [
+      h('p', { className: 'muted' }, 'Iz programa blagajne izvezite popis artikala kao CSV ili u Excelu označite i kopirajte ćelije. Novi artikli se dodaju, postojećima se mijenja cijena, a ništa se ne briše.'),
+      h('div', { className: 'row start' }, h('button', {
+        type: 'button', onclick: async () => {
+          const text = await run('readPriceList');
+          if (typeof text === 'string') { source.value = text; read(); }
+        },
+      }, 'Odaberi datoteku')),
+      field('Ili zalijepite ćelije iz Excela', source), result,
+    ],
+    submit: async () => {
+      if (!items.length) throw new Error('Najprije odaberite datoteku ili zalijepite popis.');
+      const done = await call('importItems', { items, fallback: fallback.value });
+      toast(`Cjenik je uvezen. Dodano: ${done.added}, promijenjeno: ${done.updated}, bez promjene: ${done.unchanged}.`);
+    },
+  });
+}
+
+// ---------- Daily totals ----------
+
+let summaryDate = null;
+
+async function loadSummary() {
+  const data = await run('summary', { date: summaryDate });
+  if (!data) return;
+  const { dates, day, today } = data;
+  const money = (n) => formatMoney(n, S.settings.currency);
+  const label = (date) => {
+    const [y, m, d] = date.split('-').map(Number);
+    const text = new Date(y, m - 1, d).toLocaleDateString('hr-HR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    return date === today ? `Danas, ${text}` : text;
+  };
+  const pick = h('select', { 'aria-label': 'Dan', onchange: (e) => { summaryDate = e.target.value === today ? null : e.target.value; loadSummary(); } },
+    dates.map((d) => h('option', { value: d, selected: d === day.date }, label(d))));
+  const line = (name, value) => h('div', {}, h('dt', {}, name), h('dd', {}, value));
+  $('summary').replaceChildren(
+    h('div', { className: 'summary-day' }, field('Dan', pick),
+      h('dl', {}, line('Ukupno', money(day.cash + day.card)), line('Gotovina', money(day.cash)), line('Kartica', money(day.card)), line('Narudžbe', String(day.orders))),
+      h('p', { className: 'muted' }, 'Računaju se narudžbe označene kao gotove. Dan traje do 6 ujutro. Ovo je pregled za vas i ne zamjenjuje blagajnu.')),
+    h('div', { className: 'summary-items' }, h('h1', {}, 'Najprodavanije'),
+      day.items.length ? h('table', {},
+        h('thead', {}, h('tr', {}, ['Artikl', 'Količina', 'Iznos'].map((t) => h('th', { scope: 'col' }, t)))),
+        h('tbody', {}, day.items.map((i) => h('tr', {}, h('td', {}, i.name), h('td', {}, String(i.quantity)), h('td', {}, money(i.total))))))
+        : h('p', { className: 'muted blank' }, 'Za ovaj dan još nema gotovih narudžbi.')));
 }
 
 // ---------- Settings ----------
@@ -566,6 +673,22 @@ function renderSettings() {
           run('testAlert');
         },
       }, 'Isprobaj')),
+    h('div', {}, h('h1', {}, 'Sigurnosna kopija'),
+      h('p', { className: 'muted' }, 'Datoteka sadrži stolove s njihovim QR kodovima, cjenik i promet po danima. Spremite je na USB ili u oblak i ne dijelite je s gostima.'),
+      h('div', { className: 'row' },
+        h('button', { className: 'main', onclick: async () => { if (await run('saveBackup')) toast('Sigurnosna kopija je spremljena.'); } }, 'Spremi kopiju'),
+        h('button', {
+          onclick: () => openForm({
+            title: 'Vratiti iz sigurnosne kopije?', button: 'Odaberi datoteku', danger: true,
+            body: [h('p', {}, 'Stolovi, cjenik i promet iz datoteke zamijenit će sadašnje. Narudžbe na čekanju ostaju.')],
+            submit: async () => {
+              const done = await call('restoreBackup');
+              if (!done) return;
+              renderSettings();
+              toast(`Vraćeno iz kopije. Stolovi: ${done.tables}, artikli: ${done.items}.`);
+            },
+          }),
+        }, 'Vrati iz kopije'))),
     h('form', { onsubmit: save(() => ({ mode: mode.value, lanAddress: lan.value, port: Number(port.value) }), 'Mreža je spremljena') },
       h('h1', {}, 'Napredno'),
       field('Kako se gosti povezuju', mode, 'Preko Wi-Fija mobiteli prvi put prikažu sigurnosno upozorenje. Nakon promjene treba ponovno isprintati QR kodove.'),
@@ -638,6 +761,7 @@ function update(next) {
   renderPanel();
   renderMenu();
   renderConnection();
+  if (tab === 'summary' && !$('summary').contains(document.activeElement)) loadSummary();
 }
 bar.onState(update);
 bar.onOpenOrders(() => { if (S) show('orders'); });

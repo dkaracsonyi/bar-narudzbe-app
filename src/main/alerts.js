@@ -51,6 +51,7 @@ class Alerts {
     const latest = this.waiting.at(-1);
     return latest && {
       count: this.waiting.length, table: latest.tableName, customer: latest.customer, payment: latest.payment,
+      kind: latest.kind || 'order', note: latest.note || '',
       items: latest.items.map(({ quantity, name }) => ({ quantity, name })),
     };
   }

@@ -31,6 +31,17 @@ jobs:
       - name: Install and open the finished app
         shell: pwsh
         run: |
+          # Start from the published version with a table in it, the way it is on the bar's computer.
+          curl.exe -sSfL -o old.exe "https://github.com/$env:GITHUB_REPOSITORY/releases/latest/download/Bar-Narudzbe-instalacija.exe"
+          $old = Start-Process ./old.exe -ArgumentList "/S" -PassThru
+          if (-not $old.WaitForExit(180000)) { throw "The previous version did not install" }
+          Get-Process "Bar Narudzbe" -ErrorAction SilentlyContinue | Stop-Process -Force
+          $token = "TestTestTestTestTest12"
+          $data = "$env:APPDATA/Bar Orders"
+          New-Item -ItemType Directory -Force $data | Out-Null
+          $bar = '{"version":2,"nextOrderNumber":1,"tables":[{"id":"t1","name":"Stari stol","shape":"round","x":40,"y":40,"w":100,"h":100,"token":"' + $token + '"}],"categories":[],"items":[],"orders":[],"settings":{"barName":"Stari bar"}}'
+          [IO.File]::WriteAllText("$data/bar.json", $bar)
+
           $setup = Start-Process "dist/Bar-Narudzbe-instalacija.exe" -ArgumentList "/S" -PassThru
           if (-not $setup.WaitForExit(180000)) { throw "The installer did not finish" }
           if ($setup.ExitCode -ne 0) { throw "The installer failed: $($setup.ExitCode)" }
@@ -44,6 +55,9 @@ jobs:
             if ($LASTEXITCODE -eq 0) { $ok = $true; break }
           }
           if (-not $ok) { throw "The installed app did not answer" }
+          $menu = curl.exe -sk "https://127.0.0.1:8443/api/t/$token/menu"
+          "After the update: $menu"
+          if ($menu -notmatch "Stari stol" -or $menu -notmatch "Stari bar") { throw "The update lost the tables" }
           Start-Sleep 3
           $titles = (Get-Process "Bar Narudzbe").MainWindowTitle | Where-Object { $_ }
           if (-not $titles) { throw "The app has no window" }

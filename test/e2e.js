@@ -119,7 +119,8 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: pa
     await phone.click('#send');
     assert.match(await phone.textContent('#error'), /ime/);
     await phone.fill('#name', '<img src=x onerror=alert(1)>');
-    await phone.click('input[value=card]');
+    await phone.fill('#note', 'bez leda');
+    await phone.click('input[name=payment][value=card]');
     assert.ok(await phone.locator('#error').isHidden(), 'the message goes away once fixed');
     await shot(phone, '05-phone-review');
     // Away from the orders, a new one flashes the screen and shows a notification that stays
@@ -155,7 +156,7 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: pa
     assert.deepEqual(placed, [true, true]);
     await card.waitForTimeout(500);
     assert.equal(await card.textContent('#table'), 'Kut');
-    assert.equal(await card.textContent('#items'), '2× Pale ale');
+    assert.equal(await card.textContent('#items'), '2× Pale ale (bez leda)');
     await shot(card, '11-notification');
     await Promise.all([card.waitForEvent('close'), card.click('#open').catch(() => {})]);
     await win.waitForSelector('#tab-orders[aria-selected=true]');
@@ -165,13 +166,35 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: pa
     assert.equal(await win.textContent('.ticket .who'), '<img src=x onerror=alert(1)>');
     assert.match(await win.textContent('.ticket .pay'), /karticom.*9,00/);
 
+    assert.match(await win.textContent('.ticket .note'), /bez leda/);
+    // The guest follows the order, and calls the waiter
+    await phone.click('#again');
+    await phone.waitForSelector('#mine li.received');
+    await win.click('.ticket .coming');
+    await phone.waitForSelector('#mine li.coming');
+    await phone.click('#call-bill');
+    await phone.click('#call-send');
+    assert.match(await phone.textContent('#call-error'), /gotovinu ili karticu/);
+    await phone.click('input[name=bill][value=card]');
+    await shot(phone, '13-phone-bill');
+    await phone.click('#call-send');
+    await win.waitForSelector('.ticket .call:has-text("Želi platiti")');
+    await phone.waitForSelector('#mine li >> nth=1');
+    await phone.evaluate(() => scrollTo(0, 0));
+    await phone.waitForTimeout(300);
+    await shot(phone, '14-phone-progress');
+    await win.waitForTimeout(500);
+    await shot(win, '15-orders-call');
+    await win.click('.ticket:nth-child(2) .actions .main');
+    await phone.waitForSelector('#mine li.done');
+
     // More orders: oldest stays leftmost
     for (const [table, name, drink] of [['Prozor 1', 'Marta', 'Cappuccino'], ['Dugi stol', 'Hrvoje', 'Pilsner'], ['Prozor 2', 'Željka', 'Plavac mali']]) {
       const other = await phoneAt(table);
       await other.click(`[aria-label="Dodaj: ${drink}"]`);
       await other.click('#open-review');
       await other.fill('#name', name);
-      await other.click('input[value=cash]');
+      await other.click('input[name=payment][value=cash]');
       await other.click('#send');
       await other.waitForSelector('#sent[open]');
     }
@@ -180,12 +203,61 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: pa
     await shot(win, '07-orders');
     const titles = () => win.locator('.ticket h2').allTextContents();
     assert.deepEqual(await titles(), ['Kut', 'Prozor 1', 'Dugi stol', 'Prozor 2']);
-    await win.click('.ticket:first-child button');
+    await win.click('.ticket:first-child .actions .main');
     await win.waitForFunction(() => document.querySelectorAll('.ticket').length === 3);
     assert.deepEqual(await titles(), ['Prozor 1', 'Dugi stol', 'Prozor 2']);
     await win.click('#toast button');
     await win.waitForFunction(() => document.querySelectorAll('.ticket').length === 4);
     assert.equal((await titles())[0], 'Kut', 'undo puts it back in its place');
+    // Daily totals: done counts, cancelled doesn't
+    await win.click('.ticket:nth-child(1) .actions .main');
+    await win.waitForFunction(() => document.querySelectorAll('.ticket').length === 3);
+    await win.click('.ticket:nth-child(1) .cancel');
+    await win.waitForFunction(() => document.querySelectorAll('.ticket').length === 2);
+    await win.click('#tab-summary');
+    await win.waitForSelector('#summary tbody tr');
+    assert.match(await win.textContent('#summary dl'), /Ukupno9,00.*Gotovina0,00.*Kartica9,00.*Narudžbe1/);
+    await shot(win, '16-summary');
+
+    // Import a register's list: a new price, a new item and a new type
+    await win.click('#tab-menu');
+    await win.click('.import.add');
+    await win.fill('#dialog textarea', 'Šifra;Naziv artikla;Grupa;MPC\n1;Pilsner;Piva;4,60\n2;Mojito;Kokteli;8,00\n3;Bez cijene;Kokteli;\n');
+    await win.waitForSelector('#dialog table');
+    await shot(win, '17-import');
+    await win.click('#dialog button[type=submit]');
+    await win.waitForSelector('#types button:has-text("Kokteli")');
+    assert.equal(saved().items.find((i) => i.name === 'Pilsner').price, 460);
+    await phone.waitForSelector('#menu h2:has-text("Kokteli")');
+
+    // A file from an older program, in the Windows-1250 code page
+    const csv = path.join(data, 'blagajna.csv');
+    fs.writeFileSync(csv, Buffer.from('Naziv;Grupa;Cijena\r\nKava sa \x9Alagom;Topli napitci;2,70\r\n', 'latin1'));
+    await app.evaluate(({ dialog }, file) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] }); }, csv);
+    await win.click('.import.add');
+    await win.click('button:has-text("Odaberi datoteku")');
+    await win.waitForSelector('#dialog td:has-text("Kava sa šlagom")');
+    await win.click('#dialog button[type=submit]');
+    await phone.waitForSelector('.item:has-text("Kava sa šlagom")');
+
+    // Backup, a mistake, and back again
+    const copy = path.join(data, 'kopija.json');
+    await app.evaluate(({ dialog }, filePath) => {
+      dialog.showSaveDialog = async () => ({ canceled: false, filePath });
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [filePath] });
+    }, copy);
+    await win.click('#tab-settings');
+    await win.click('button:has-text("Spremi kopiju")');
+    await win.waitForSelector('#toast:has-text("kopija je spremljena")');
+    await win.evaluate((id) => window.bar.call('removeTable', { id }), saved().tables.find((t) => t.name === 'Kut').id);
+    await phone.waitForSelector('text=Ovaj QR kod više ne vrijedi');
+    await win.click('button:has-text("Vrati iz kopije")');
+    await win.click('#dialog button[type=submit]');
+    await win.waitForSelector('#toast:has-text("Vraćeno iz kopije")');
+    await phone.reload();
+    await phone.waitForSelector('.item');
+    assert.equal(await phone.textContent('#table'), 'Kut');
+
     await win.click('#tab-floor');
     await shot(win, '08-floor-waiting');
 
@@ -199,7 +271,6 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: pa
 
     // Pausing stops ordering; online, nothing else on the network can reach the computer
     await win.click('.bar .switch');
-    await phone.click('#again');
     await phone.waitForSelector('.add:disabled');
     await shot(phone, '10-phone-paused');
     const lan = require('../src/main/network').lanAddresses()[0]?.address;

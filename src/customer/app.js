@@ -17,9 +17,9 @@
   function load() {
     try {
       const saved = JSON.parse(sessionStorage.getItem(KEY));
-      if (saved && typeof saved.items === 'object') return { requestId: newId(), name: '', payment: '', ...saved };
+      if (saved && typeof saved.items === 'object') return { requestId: newId(), name: '', payment: '', note: '', ...saved };
     } catch { /* private mode or damaged: start empty */ }
-    return { requestId: newId(), items: {}, name: '', payment: '' };
+    return { requestId: newId(), items: {}, name: '', payment: '', note: '' };
   }
   function save() {
     try { sessionStorage.setItem(KEY, JSON.stringify(basket)); } catch { /* works without it */ }
@@ -113,6 +113,7 @@
 
     const types = menu.categories.filter((c) => menu.items.some((i) => i.categoryId === c.id));
     if (filter !== 'all' && !types.some((c) => c.id === filter)) filter = 'all';
+    $('calls').hidden = false;
     $('types').hidden = types.length < 2;
     keepFocus($('types'), () => $('types').replaceChildren(...[{ id: 'all', name: 'Sve' }, ...types].map((c) => h('button', {
       type: 'button', 'aria-pressed': String(filter === c.id), 'data-focus': `type:${c.id}`,
@@ -169,8 +170,9 @@
 
   function gone(text) {
     menu = null;
+    $('calls').hidden = $('mine').hidden = true;
     events?.close();
-    for (const d of [$('review'), $('sent')]) if (d.open) d.close();
+    for (const d of [$('review'), $('sent'), $('call')]) if (d.open) d.close();
     $('types').hidden = $('basket').hidden = $('banner').hidden = true;
     $('menu').replaceChildren(h('p', { className: 'message' }, text));
   }
@@ -181,6 +183,7 @@
     show('changed', '');
     show('error', '');
     $('name').value = basket.name;
+    $('note').value = basket.note;
     for (const r of document.getElementsByName('payment')) r.checked = r.value === basket.payment;
     $('review').showModal();
     $('review').scrollTop = 0;
@@ -189,6 +192,7 @@
   $('review').addEventListener('cancel', (e) => { if (sending) e.preventDefault(); });
   $('again').addEventListener('click', () => { $('sent').close(); scrollTo(0, 0); });
   $('name').addEventListener('input', () => { basket.name = $('name').value; show('error', ''); save(); });
+  $('note').addEventListener('input', () => { basket.note = $('note').value; save(); });
   $('form').addEventListener('change', (e) => { if (e.target.name === 'payment') { basket.payment = e.target.value; show('error', ''); save(); } });
 
   $('form').addEventListener('submit', async (e) => {
@@ -206,12 +210,13 @@
       const { status, data } = await request('/orders', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          requestId: basket.requestId, name: basket.name, payment: basket.payment,
+          requestId: basket.requestId, name: basket.name, payment: basket.payment, note: basket.note,
           items: ordered.map(({ id, quantity, price }) => ({ id, quantity, price })),
         }),
       });
       if (status === 200 || status === 201) {
-        basket = { requestId: newId(), items: {}, name: basket.name, payment: basket.payment };
+        remember(basket.requestId);
+        basket = { requestId: newId(), items: {}, name: basket.name, payment: basket.payment, note: '' };
         save();
         $('sent-text').textContent = `Konobar ju je primio (${data.table}).`;
         $('sent-lines').replaceChildren(...ordered.map((l) => h('li', {}, `${l.quantity}× ${l.name}`)));
@@ -230,6 +235,80 @@
       $('form').inert = false;
       if (menu) await refresh();
       if (!$('error').hidden) $('error').scrollIntoView({ block: 'center' });
+    }
+  });
+
+  // ---------- Progress of this phone's own requests ----------
+
+  const SENT = `sent:${token}`;
+  const DAY = 12 * 3600_000;
+  let sent = [];
+  try { sent = (JSON.parse(localStorage.getItem(SENT)) || []).filter((s) => Date.now() - s.at < DAY); } catch { /* start empty */ }
+
+  function remember(requestId) {
+    sent = [...sent, { id: requestId, at: Date.now() }].slice(-20);
+    try { localStorage.setItem(SENT, JSON.stringify(sent)); } catch { /* lasts until the page closes */ }
+    loadProgress();
+  }
+
+  const STATUS = { received: 'Primljeno', coming: 'Konobar stiže', done: 'Gotovo', cancelled: 'Otkazano' };
+  let shown = '';
+  async function loadProgress() {
+    if (!sent.length) return;
+    let entries;
+    try {
+      const { status, data } = await request('/status', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ requestIds: sent.map((s) => s.id) }),
+      });
+      if (status !== 200) return;
+      entries = data.entries;
+    } catch { return; }
+    const key = JSON.stringify(entries);
+    if (key === shown) return;
+    shown = key;
+    $('mine').hidden = !entries.length;
+    $('mine-list').replaceChildren(...entries.map((e) => h('li', { className: e.status },
+      h('span', {}, e.kind === 'help' ? 'Poziv konobaru' : e.kind === 'bill' ? `Račun, ${e.payment === 'card' ? 'kartica' : 'gotovina'}`
+        : e.items.map((l) => `${l.quantity}× ${l.name}`).join(', ')),
+      h('strong', {}, STATUS[e.status]))));
+  }
+
+  // ---------- Calling the waiter ----------
+
+  let calling = null;
+  function openCall(kind) {
+    calling = { kind, requestId: newId() };
+    const bill = kind === 'bill';
+    $('call-title').textContent = bill ? 'Želite platiti?' : 'Pozvati konobara?';
+    $('call-text').textContent = bill ? 'Konobar će donijeti račun za vaš stol.' : 'Konobar će vidjeti da ga trebate za ovim stolom.';
+    $('call-payment').hidden = !bill;
+    $('call-send').textContent = bill ? 'Zatraži račun' : 'Pozovi konobara';
+    for (const r of document.getElementsByName('bill')) r.checked = false;
+    show('call-error', '');
+    $('call').showModal();
+  }
+  $('call-help').addEventListener('click', () => openCall('help'));
+  $('call-bill').addEventListener('click', () => openCall('bill'));
+  $('call-close').addEventListener('click', () => $('call').close());
+  $('call-form').addEventListener('change', () => show('call-error', ''));
+  $('call-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const { kind, requestId } = calling;
+    const payment = [...document.getElementsByName('bill')].find((r) => r.checked)?.value;
+    if (kind === 'bill' && !payment) { show('call-error', 'Odaberite gotovinu ili karticu.'); return; }
+    $('call-send').disabled = true;
+    try {
+      const { status, data } = await request('/calls', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ requestId, kind, ...(kind === 'bill' ? { payment } : {}) }),
+      });
+      if (status === 201) remember(requestId);
+      else if (status !== 200) { show('call-error', data.error); return; }
+      $('call').close();
+      showBanner(status === 201 ? 'Poslano. Konobar vidi vaš poziv.' : 'Konobar je već pozvan za ovaj stol.');
+    } catch {
+      show('call-error', 'Poziv možda nije stigao. Provjerite vezu i pokušajte ponovno.');
+    } finally {
+      $('call-send').disabled = false;
     }
   });
 
@@ -258,19 +337,25 @@
     events?.close();
     events = new EventSource(`${api}/events`);
     events.addEventListener('menu', (e) => applyMenu(JSON.parse(e.data)));
+    events.addEventListener('progress', loadProgress);
+    events.addEventListener('open', loadProgress);
     events.addEventListener('gone', () => gone('Ovaj QR kod više ne vrijedi. Zatražite novi od konobara.'));
   }
   // Phones cut live connections in the background; catch up on return, and poll as a fallback.
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible' || !token) return;
     refresh();
+    loadProgress();
     if (!events || events.readyState === EventSource.CLOSED) listen();
   });
   setInterval(() => {
     if (document.visibilityState !== 'visible' || (events && events.readyState === EventSource.OPEN)) return;
     refresh();
+    loadProgress();
     if (!events || events.readyState === EventSource.CLOSED) listen();
   }, 8000);
+  // Finished requests disappear after a while even if nothing else happens.
+  setInterval(() => { if (document.visibilityState === 'visible') loadProgress(); }, 60_000);
 
   refresh();
   listen();
