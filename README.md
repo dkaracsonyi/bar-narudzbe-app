@@ -16,6 +16,7 @@ To se radi samo jednom. Gosti ne trebaju ništa instalirati ni potvrđivati.
 
 1. Na računalu mora biti instaliran **Service Pack 1**.
 2. [Preuzmite instalaciju za Windows 7](https://github.com/dkaracsonyi/bar-narudzbe-app/releases/latest/download/Bar-Narudzbe-instalacija-Windows-7.exe) i pokrenite je.
+   Ako je disk C pun, umjesto toga [preuzmite verziju bez instalacije](https://github.com/dkaracsonyi/bar-narudzbe-app/releases/latest/download/Bar-Narudzbe-Windows-7-bez-instalacije.zip) na drugi disk, kliknite je desnom tipkom, odaberite **Izdvoji sve** i pokrenite **Bar Narudzbe**. Svi podaci su u mapi **Podaci** pokraj programa: nemojte je brisati. Za novu verziju zatvorite aplikaciju i izdvojite novu datoteku preko stare. Tailscale se i dalje instalira na disk C.
 3. **Postavke → Preuzmi Tailscale** preuzima verziju 1.44.3, zadnju za Windows 7. Dalje je sve isto.
 
 Windows 7, ta verzija Tailscalea i dio aplikacije koji radi na njemu više ne dobivaju sigurnosne ispravke. Ako je moguće, koristite novije računalo. Tu verziju nismo mogli isprobati na pravom računalu s Windowsima 7.

@@ -1,7 +1,7 @@
 {
   "name": "bar-orders",
   "productName": "Bar Narudžbe",
-  "version": "2.7.0",
+  "version": "2.8.0",
   "description": "Naručivanje za stolom: gosti naručuju QR kodom, konobar vidi narudžbe na računalu.",
   "author": "Bar Narudžbe",
   "private": true,
@@ -11,7 +11,7 @@
     "test": "node --test test/store.test.js test/server.test.js test/tunnel.test.js test/table.test.js test/theme.test.js",
     "test:e2e": "node test/e2e.js",
     "dist": "electron-builder",
-    "dist:win7": "electron-builder --config electron-builder.win7.js"
+    "dist:win7": "electron-builder --config electron-builder.win7.js && electron-builder --config electron-builder.unzip.js"
   },
   "dependencies": {
     "qrcode": "^1.5.4",

@@ -1,0 +1,2 @@
+﻿U ovoj mapi su stolovi, QR kodovi, cjenik i narudžbe.
+Ako je izbrišete, isprintani QR kodovi prestaju raditi.

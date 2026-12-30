@@ -1,6 +1,7 @@
 'use strict';
 const path = require('node:path');
 const fs = require('node:fs/promises');
+const fsSync = require('node:fs');
 const { TextDecoder } = require('node:util');
 const { pathToFileURL } = require('node:url');
 const { app, BrowserWindow, dialog, ipcMain, net, powerSaveBlocker, safeStorage, session, shell, Menu } = require('electron');
@@ -14,8 +15,11 @@ const { dataUrl, sheetPdf, slipsPdf, printSlips } = require('./qr');
 const { Tunnel, reaches, DOWNLOAD_PAGE, DOWNLOAD_WINDOWS_7 } = require('./tunnel');
 
 const testing = !app.isPackaged && process.env.BAR_ORDERS_DATA;
-// The folder keeps the first version's name, so its data is still found.
-app.setPath('userData', testing || path.join(app.getPath('appData'), 'Bar Orders'));
+// The version without an installer comes with a “Podaci” folder next to the program and keeps everything there,
+// so it needs nothing on a full system disk. Otherwise the folder keeps the first version's name, so its data is still found.
+const beside = path.join(path.dirname(app.getPath('exe')), 'Podaci');
+const portable = app.isPackaged && fsSync.existsSync(beside);
+app.setPath('userData', testing || (portable ? beside : path.join(app.getPath('appData'), 'Bar Orders')));
 if (!app.requestSingleInstanceLock()) app.exit(0);
 
 const ADMIN_PAGE = path.join(__dirname, '..', 'admin', 'index.html');

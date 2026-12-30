@@ -3,3 +3,4 @@ dist/
 release/
 *.log
 dist-win7/
+dist-unzip/

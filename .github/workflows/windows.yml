@@ -170,10 +170,44 @@ jobs:
           "Machine: {0:x}, lowest Windows version: $needs" -f $machine
           if ($machine -ne 0x14c) { throw "Not a 32-bit program" }
           if ([version]$needs -gt [version]"6.1") { throw "This would not start on Windows 7" }
+      - name: Unzip on another disk and open it from there
+        shell: pwsh
+        run: |
+          $home7 = "D:/Bar proba č"
+          $zip = "dist-unzip/Bar-Narudzbe-Windows-7-bez-instalacije.zip"
+          $installed = "$env:APPDATA/Bar Orders"
+          Remove-Item $installed -Recurse -Force # left by the installed copy above
+          $token = "TestTestTestTestTest12"
+          foreach ($round in 1..2) {
+            Expand-Archive $zip $home7 -Force # the second time over the first, the way it is updated
+            if ($round -eq 1) {
+              $bar = '{"version":2,"nextOrderNumber":1,"tables":[{"id":"t1","name":"Stari stol","shape":"round","x":40,"y":40,"w":100,"h":100,"token":"' + $token + '"}],"categories":[],"items":[],"orders":[],"settings":{"barName":"Stari bar"}}'
+              [IO.File]::WriteAllText("$home7/Podaci/bar.json", $bar)
+            }
+            Start-Process "$home7/Bar Narudzbe.exe"
+            $ok = $false
+            foreach ($i in 1..40) {
+              Start-Sleep 1
+              $menu = curl.exe -sk --max-time 3 "https://127.0.0.1:8443/api/t/$token/menu"
+              if ($menu -match "Stari stol") { $ok = $true; break }
+            }
+            if (-not $ok) { throw "The unzipped app did not answer" }
+            Start-Sleep 2
+            (Get-Process "Bar Narudzbe" | Where-Object { $_.MainWindowTitle } | Select-Object -First 1).CloseMainWindow() | Out-Null
+            foreach ($i in 1..15) { Start-Sleep 1; if (-not (Get-Process "Bar Narudzbe" -ErrorAction SilentlyContinue)) { break } }
+            if (Get-Process "Bar Narudzbe" -ErrorAction SilentlyContinue) { throw "The unzipped app stayed open" }
+            if (Test-Path $installed) { throw "The unzipped app wrote to the system disk" }
+            "Unzipped round $round works"
+          }
+          "Size on the other disk: {0:n0} MB, data: {1:n1} MB" -f ((Get-ChildItem $home7 -Recurse | Measure-Object Length -Sum).Sum / 1MB), ((Get-ChildItem "$home7/Podaci" -Recurse | Measure-Object Length -Sum).Sum / 1MB)
+          $installer = Get-ChildItem "$env:LOCALAPPDATA/Programs" -Recurse -Filter "Podaci"
+          if ($installer) { throw "The installer must not contain the data folder" }
       - uses: actions/upload-artifact@v4
         with:
           name: installer-windows7
-          path: dist-win7/Bar-Narudzbe-instalacija-Windows-7.exe
+          path: |
+            dist-win7/Bar-Narudzbe-instalacija-Windows-7.exe
+            dist-unzip/Bar-Narudzbe-Windows-7-bez-instalacije.zip
           if-no-files-found: error
 
   # Only this job may write to the repository, and it runs no project code.
@@ -191,5 +225,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: build-${{ github.run_number }}
         run: |
-          gh release create "$TAG" Bar-Narudzbe-instalacija.exe Bar-Narudzbe-instalacija-Windows-7.exe --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "Bar Narudžbe ($TAG)" --notes "Instalacija za Windows. Windows 10 i 11: Bar-Narudzbe-instalacija.exe. Windows 7: Bar-Narudzbe-instalacija-Windows-7.exe." --latest
+          find . -name 'Bar-Narudzbe-*' -type f -exec mv -n {} . \; 2>/dev/null || true # two folders in one artifact keep their paths
+          gh release create "$TAG" Bar-Narudzbe-instalacija.exe Bar-Narudzbe-instalacija-Windows-7.exe Bar-Narudzbe-Windows-7-bez-instalacije.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Bar Narudžbe ($TAG)" --notes "Instalacija za Windows. Windows 10 i 11: Bar-Narudzbe-instalacija.exe. Windows 7: Bar-Narudzbe-instalacija-Windows-7.exe, a bez instalacije (na bilo koji disk) Bar-Narudzbe-Windows-7-bez-instalacije.zip." --latest
