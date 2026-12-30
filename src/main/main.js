@@ -10,7 +10,7 @@ const { UserError } = require('./validate');
 const { getCertificate } = require('./cert');
 const { createCustomerServer } = require('./server');
 const { lanAddresses } = require('./network');
-const { dataUrl, sheetPdf } = require('./qr');
+const { dataUrl, sheetPdf, slipsPdf, printSlips } = require('./qr');
 const { Tunnel, reaches, DOWNLOAD_PAGE, DOWNLOAD_WINDOWS_7 } = require('./tunnel');
 
 const testing = !app.isPackaged && process.env.BAR_ORDERS_DATA;
@@ -188,6 +188,30 @@ function tableUrl(id) {
   return { name: table.name, url: `${connection.base}/t/${table.token}` };
 }
 
+const codesPage = () => path.join(app.getPath('userData'), 'qr-sheet.html');
+let printing = false;
+
+// One table, or all of them floor by floor, so the printed codes are easy to hand out.
+function cardsFor(id) {
+  const ids = id ? [id] : store.data.floors.flatMap((f) => store.data.tables.filter((t) => t.token && t.floorId === f.id).map((t) => t.id));
+  if (!ids.length) throw new UserError('Najprije dodajte stol.');
+  return ids.map(tableUrl);
+}
+
+async function savePdf(id, cards, title, make) {
+  const base = connection.base;
+  const name = id ? cards[0].name.replace(/[^\p{L}\p{N} _-]/gu, '') : 'svi stolovi';
+  const { canceled, filePath } = await dialog.showSaveDialog(win, {
+    title: 'Spremi QR kodove', defaultPath: path.join(app.getPath('documents'), `${title} - ${name}.pdf`),
+    filters: [{ name: 'PDF', extensions: ['pdf'] }],
+  });
+  if (canceled) return false;
+  await fs.writeFile(filePath, await make());
+  store.updateSettings({ printedBase: base });
+  if (!testing) shell.openPath(filePath);
+  return true;
+}
+
 // Which floor an order came from; null while the whole bar is on one floor.
 function floorOf(floorId) {
   const { floors, tables } = store.data;
@@ -277,22 +301,25 @@ const ACTIONS = {
   qr: (p) => dataUrl(tableUrl(p.id).url),
   openGuestPage: (p) => shell.openExternal(tableUrl(p.id).url),
   acceptAddress: () => { store.updateSettings({ printedBase: '' }); },
-  async saveCodes({ id }) {
-    // Floor by floor, so the printed sheets are easy to hand out.
-    const ids = id ? [id] : store.data.floors.flatMap((f) => store.data.tables.filter((t) => t.token && t.floorId === f.id).map((t) => t.id));
-    if (!ids.length) throw new UserError('Najprije dodajte stol.');
-    const cards = ids.map(tableUrl);
+  saveCodes: ({ id }) => {
+    const cards = cardsFor(id);
+    return savePdf(id, cards, 'QR kodovi', () => sheetPdf(BrowserWindow, codesPage(), store.data.settings.barName, cards));
+  },
+  async printers() {
+    return (await win.webContents.getPrintersAsync()).map(({ name, displayName }) => ({ name, label: displayName || name }));
+  },
+  // For the bar's small receipt printer. Without a printer it saves a file to print from another computer.
+  async printSlips({ id, printer, paper, slipNames }) {
+    const cards = cardsFor(id);
+    store.updateSettings({ printer, paper, slipNames });
+    const options = { printer, paper, names: slipNames };
+    if (!printer) return savePdf(id, cards, 'QR listići', () => slipsPdf(BrowserWindow, codesPage(), cards, options));
+    if (!(await win.webContents.getPrintersAsync()).some((p) => p.name === printer)) throw new UserError('Taj printer više nije dostupan.');
+    if (printing) throw new UserError('Ispis je već u tijeku.');
     const base = connection.base;
-    const name = id ? cards[0].name.replace(/[^\p{L}\p{N} _-]/gu, '') : 'svi stolovi';
-    const { canceled, filePath } = await dialog.showSaveDialog(win, {
-      title: 'Spremi QR kodove', defaultPath: path.join(app.getPath('documents'), `QR kodovi - ${name}.pdf`),
-      filters: [{ name: 'PDF', extensions: ['pdf'] }],
-    });
-    if (canceled) return false;
-    const tmp = path.join(app.getPath('userData'), 'qr-sheet.html');
-    await fs.writeFile(filePath, await sheetPdf(BrowserWindow, tmp, store.data.settings.barName, cards));
+    printing = true;
+    try { await printSlips(BrowserWindow, codesPage(), cards, options); } finally { printing = false; }
     store.updateSettings({ printedBase: base });
-    if (!testing) shell.openPath(filePath);
     return true;
   },
   goOnline,

@@ -228,6 +228,13 @@ test('import adds new items, updates prices and removes nothing', () => {
   assert.deepEqual(store.data, before);
 });
 
+test('the receipt printer settings are checked', () => {
+  const { store } = barWithMenu();
+  store.updateSettings({ printer: 'POS-58', paper: 58, slipNames: true });
+  assert.deepEqual([store.data.settings.printer, store.data.settings.paper, store.data.settings.slipNames], ['POS-58', 58, true]);
+  assert.throws(() => store.updateSettings({ paper: 100 }), /papira/);
+});
+
 test('a backup restores on another computer with the same QR codes', () => {
   const { store, table, beer } = barWithMenu();
   store.updateSettings({ barName: 'Kod Ive' });

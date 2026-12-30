@@ -257,6 +257,11 @@ input[type=color]::-webkit-color-swatch { border: 0; border-radius: 7px; }
 :root[data-light-duty] .toast { backdrop-filter: none; }
 :root[data-light-duty] dialog { animation: none; }
 
+.slip-options { display: grid; gap: 14px; }
+.slip-options[hidden] { display: none; }
+.check { display: flex; align-items: center; gap: 10px; cursor: pointer; }
+.check input { width: 20px; height: 20px; margin: 0; accent-color: var(--accent); }
+
 /* Quiet scrollbars for long menus. The Windows 7 version only knows the older way of styling them. */
 .types, .items, .panel, .ticket ul, #view-summary, dialog.wide { scrollbar-color: rgb(var(--text-rgb) / .3) transparent; }
 @supports not (scrollbar-color: auto) {

@@ -339,7 +339,7 @@ function renderFloor() {
     }
   }
   $('floor-empty').hidden = here.length > 0;
-  $('save-all').disabled = !S.tables.some((t) => t.shape !== 'fixture');
+  $('print-all').disabled = !S.tables.some((t) => t.shape !== 'fixture');
 }
 
 function renderFloors() {
@@ -450,11 +450,37 @@ document.querySelector('.tools').addEventListener('click', async (e) => {
   if (add) {
     const id = await run('addTable', { shape: add, floorId: selectedFloor });
     if (id) { selectTable(id); $('table-name')?.select(); }
-  } else if (e.target.id === 'save-all') saveCodes();
+  } else if (e.target.id === 'print-all') openSlips();
 });
 
 async function saveCodes(id) {
   if (await run('saveCodes', { id })) toast('QR kodovi su spremljeni. Isprintajte PDF i stavite po jedan na svaki stol.');
+}
+
+// Slips for the small receipt printer: the code and “Naruči online”.
+async function openSlips(t) {
+  const printers = await run('printers');
+  if (!printers) return;
+  const { settings } = S;
+  const count = t ? 1 : S.tables.filter((x) => x.shape !== 'fixture').length;
+  const printer = h('select', { id: 'slip-printer' }, printers.map((p) => h('option', { value: p.name, selected: p.name === settings.printer }, p.label)),
+    h('option', { value: '' }, 'Spremi kao PDF, za ispis s drugog računala'));
+  const paper = h('select', { id: 'slip-paper' }, [80, 58].map((mm) => h('option', { value: mm, selected: mm === settings.paper }, `Mali printer, ${mm} mm`)),
+    !t && h('option', { value: 'a4' }, 'Obični A4 (PDF)'));
+  const names = h('input', { type: 'checkbox', id: 'slip-names', checked: settings.slipNames });
+  const onSlip = h('div', { className: 'slip-options' }, field('Printer', printer), h('label', { className: 'check' }, names, 'Ispiši i ime stola'),
+    h('p', { className: 'muted' }, 'Na listiću su samo QR kod i „Naruči online“. Svaki kod vrijedi samo za svoj stol, pa uz ime stola nećete zamijeniti listiće.'));
+  paper.addEventListener('change', () => { onSlip.hidden = paper.value === 'a4'; });
+  openForm({
+    title: t ? `QR kod za „${t.name}“` : `QR kodovi za sve stolove (${count})`, button: 'Ispiši',
+    body: [field('Papir', paper), onSlip],
+    submit: async () => {
+      if (paper.value === 'a4') { await saveCodes(); return; }
+      if (await call('printSlips', { id: t?.id, printer: printer.value, paper: Number(paper.value), slipNames: names.checked })) {
+        toast(printer.value ? 'Poslano na printer.' : 'PDF je spremljen. Pri ispisu odaberite stvarnu veličinu (100 %).');
+      }
+    },
+  });
 }
 
 function confirmRemoveTable(t) {
@@ -494,6 +520,7 @@ function renderPanel() {
     loadQr(t.id, image, problem);
     parts.push(image, problem,
       h('button', { className: 'main', onclick: () => saveCodes(t.id) }, 'Spremi QR kod za ispis'),
+      h('button', { onclick: () => openSlips(t) }, 'Ispiši na mali printer'),
       h('button', { onclick: () => run('openGuestPage', { id: t.id }) }, 'Otvori cjenik kao gost'),
       h('button', {
         onclick: () => openForm({

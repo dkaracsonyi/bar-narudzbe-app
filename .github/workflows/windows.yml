@@ -20,6 +20,14 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
+      - name: Pretend receipt printer
+        shell: pwsh
+        run: |
+          # Prints into a file instead of on paper.
+          New-Item -ItemType Directory -Force shots | Out-Null
+          Add-PrinterPort -Name "$PWD\shots\printed.pdf"
+          Add-Printer -Name "Test POS" -DriverName "Microsoft Print To PDF" -PortName "$PWD\shots\printed.pdf"
+          "BAR_TEST_PRINTER=Test POS" >> $env:GITHUB_ENV
       - name: Full run with a simulated phone
         shell: bash
         run: |
@@ -67,6 +75,7 @@ jobs:
           $image = New-Object System.Drawing.Bitmap $b.Width, $b.Height
           [System.Drawing.Graphics]::FromImage($image).CopyFromScreen(0, 0, 0, 0, $image.Size)
           $image.Save("$PWD/shots/installed.png")
+          "Installed size: {0:n0} MB" -f ((Get-ChildItem $exe.Directory -Recurse | Measure-Object Length -Sum).Sum / 1MB)
           # Closing the window must end the whole program.
           $all = Get-Process "Bar Narudzbe"
           ($all | Where-Object { $_.MainWindowTitle } | Select-Object -First 1).CloseMainWindow() | Out-Null
@@ -96,6 +105,14 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Pretend receipt printer
+        shell: pwsh
+        run: |
+          # Prints into a file instead of on paper.
+          New-Item -ItemType Directory -Force shots | Out-Null
+          Add-PrinterPort -Name "$PWD\shots\printed.pdf"
+          Add-Printer -Name "Test POS" -DriverName "Microsoft Print To PDF" -PortName "$PWD\shots\printed.pdf"
+          "BAR_TEST_PRINTER=Test POS" >> $env:GITHUB_ENV
       - name: Full run on the older 32-bit Electron
         shell: bash
         run: |
@@ -139,6 +156,7 @@ jobs:
             $first = (Get-Process "Bar Narudzbe" | Where-Object { $_.MainWindowTitle } | Select-Object -First 1).Id
             "Round $round works, window process $first"
           }
+          "Installed size: {0:n0} MB" -f ((Get-ChildItem $exe.Directory -Recurse | Measure-Object Length -Sum).Sum / 1MB)
           # Closing the window must end the whole program.
           $all = Get-Process "Bar Narudzbe"
           ($all | Where-Object { $_.MainWindowTitle } | Select-Object -First 1).CloseMainWindow() | Out-Null

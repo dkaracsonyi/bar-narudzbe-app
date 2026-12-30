@@ -25,7 +25,7 @@ Windows 7, ta verzija Tailscalea i dio aplikacije koji radi na njemu više ne do
 1. **Tlocrt**: odaberite kat, dodajte stolove, povucite ih na mjesto i dajte im imena.
 2. **Cjenik**: dodajte artikle. Na mobitelima se pojavljuju odmah.
 3. **Postavke**: upišite ime bara.
-4. **Tlocrt → Spremi sve QR kodove**: isprintajte PDF i stavite po jedan kod na svaki stol. To napravite na kraju, jer kodovi sadrže internetsku adresu.
+4. **Tlocrt → Ispiši sve QR kodove**: odaberite mali printer za račune (papir 80 ili 58 mm) ili obični A4. Na listiću s malog printera su samo QR kod i „Naruči online“, a po želji i ime stola. To napravite na kraju, jer kodovi sadrže internetsku adresu ovog računala. Spremljeni PDF možete isprintati s bilo kojeg računala, ali izradite ga na računalu u baru.
 5. Naručite nešto svojim mobitelom, s isključenim Wi-Fijem, da provjerite radi li sve.
 
 ## Narudžbe i pozivi

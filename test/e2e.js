@@ -346,10 +346,38 @@ async function watchScreen(color = 'amber') {
     // QR sheet (skip the system save dialog)
     const pdf = path.join(data, 'codes.pdf');
     await app.evaluate(({ dialog }, filePath) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath }); }, pdf);
-    await win.click('#save-all');
+    await win.click('#print-all');
+    await win.selectOption('#slip-paper', 'a4');
+    assert.ok(await win.locator('#slip-printer').isHidden());
+    await win.click('#dialog button[type=submit]');
     await win.waitForFunction(() => /QR kodovi su spremljeni/.test(document.querySelector('#toast').textContent), null, { timeout: 20000 });
     assert.equal(fs.readFileSync(pdf).subarray(0, 5).toString(), '%PDF-');
     if (shots) fs.copyFileSync(pdf, path.join(shots, 'codes.pdf'));
+
+    // Slips for the small receipt printer: as a file, and on Windows also on a (pretend) printer
+    const slips = path.join(data, 'slips.pdf');
+    await app.evaluate(({ dialog }, filePath) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath }); }, slips);
+    await win.click('#print-all');
+    await win.selectOption('#slip-printer', '');
+    await win.selectOption('#slip-paper', '58');
+    await shot(win, '24-slips');
+    await win.click('#dialog button[type=submit]');
+    await win.waitForSelector('#toast:has-text("PDF je spremljen")', { timeout: 20000 });
+    await shot(win, '25-toolbar');
+    assert.equal(saved().settings.paper, 58);
+    const slipText = fs.readFileSync(slips).toString('latin1');
+    assert.equal(slipText.slice(0, 5), '%PDF-');
+    assert.equal((slipText.match(/\/Type \/Page\b/g) || []).length, saved().tables.filter((t) => t.token).length, 'one page per table');
+    if (shots) fs.copyFileSync(slips, path.join(shots, 'slips.pdf'));
+    if (process.env.BAR_TEST_PRINTER) {
+      await win.click('#print-all');
+      await win.selectOption('#slip-printer', process.env.BAR_TEST_PRINTER);
+      await win.selectOption('#slip-paper', '80');
+      await win.click('#slip-names');
+      await win.click('#dialog button[type=submit]');
+      await win.waitForSelector('#toast:has-text("Poslano na printer")', { timeout: 40000 });
+      console.log('Printed on', process.env.BAR_TEST_PRINTER);
+    }
 
     // Pausing stops ordering; online, nothing else on the network can reach the computer
     await win.click('.bar .switch');

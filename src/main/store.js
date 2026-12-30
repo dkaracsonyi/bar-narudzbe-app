@@ -54,7 +54,7 @@ function defaults() {
     days: [], // totals only, never names of guests
     settings: {
       barName: 'Moj bar', currency: 'EUR', accepting: true, sound: true, flash: true, popup: true,
-      port: 8443, mode: 'online', lanAddress: '', publicUrl: '', printedBase: '', colors: {},
+      port: 8443, mode: 'online', lanAddress: '', publicUrl: '', printedBase: '', colors: {}, printer: '', paper: 80, slipNames: false,
     },
   };
 }
@@ -624,6 +624,9 @@ class Store extends EventEmitter {
       clean.lanAddress = text(patch.lanAddress, 'Adresa', { max: 15, required: false });
       if (clean.lanAddress && !require('node:net').isIPv4(clean.lanAddress)) throw new UserError('To nije mrežna adresa.');
     }
+    if ('printer' in patch) clean.printer = text(patch.printer, 'Printer', { max: 260, required: false });
+    if ('paper' in patch) clean.paper = oneOf(patch.paper, 'Širina papira', [80, 58]);
+    if ('slipNames' in patch) clean.slipNames = bool(patch.slipNames, 'Ime stola');
     if ('printedBase' in patch) clean.printedBase = text(patch.printedBase, 'Adresa', { max: 300, required: false });
     if ('publicUrl' in patch) {
       clean.publicUrl = text(patch.publicUrl, 'Internetska adresa', { max: 250, required: false });
