@@ -4,7 +4,7 @@ Gosti skeniraju QR kod na stolu, biraju iz cjenika i naručuju. Konobar na raču
 
 ## Instalacija (Windows)
 
-Potreban je Windows 10 ili 11 (64-bitni). Na Windowsima XP, Vista, 7 i 8 aplikacija i Tailscale ne rade.
+Potreban je Windows 10 ili 11 (64-bitni). Na Windowsima XP, Vista, 7 i 8 aplikacija ne radi, a ni trenutačna verzija Tailscalea.
 
 1. [Preuzmite instalaciju](https://github.com/dkaracsonyi/bar-narudzbe-app/releases/latest/download/Bar-Narudzbe-instalacija.exe) i pokrenite je. Program nije digitalno potpisan pa Windows prikaže upozorenje: odaberite **Dodatne informacije → Svejedno pokreni**.
 2. U aplikaciji otvorite **Postavke → Preuzmi Tailscale**, instalirajte ga i prijavite se, na primjer Google računom. Besplatan je.
