@@ -4,7 +4,7 @@
  * The notification is our own window: Windows can silence its built-in ones without telling anyone.
  */
 const path = require('node:path');
-const { BrowserWindow, ipcMain, screen } = require('electron');
+const { BrowserWindow, ipcMain, screen, systemPreferences } = require('electron');
 
 const PAGES = path.join(__dirname, '..', 'alerts');
 const CARD = { width: 400, height: 250, margin: 18 };
@@ -83,6 +83,8 @@ class Alerts {
   flash() {
     if (this.flashes.length) return;
     const { flash: color } = this.settings().colors;
+    // Windows 7 can only show a see-through page while Aero is on; without it, fade a plain window instead.
+    if (systemPreferences.isAeroGlassEnabled?.() === false) { this.#plainFlash(color || '#f2b632'); return; }
     this.flashes = screen.getAllDisplays().map(({ bounds }) => {
       const win = new BrowserWindow({
         ...bounds, frame: false, transparent: true, hasShadow: false, resizable: false, focusable: false,
@@ -91,11 +93,30 @@ class Alerts {
       win.setIgnoreMouseEvents(true);
       win.setAlwaysOnTop(true, 'screen-saver');
       win.once('ready-to-show', () => { if (!win.isDestroyed()) win.showInactive(); });
-      if (color) win.webContents.once('dom-ready', () => { win.webContents.insertCSS(`:root { --flash: ${color} !important; }`).catch(console.error); });
+      if (color) win.webContents.once('dom-ready', () => { win.webContents.insertCSS(`:root { --flash: ${color} !important; --flash-rgb: ${[1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16)).join(' ')} !important; }`).catch(console.error); });
       win.loadFile(path.join(PAGES, 'flash.html'));
       return win;
     });
     setTimeout(() => this.#endFlash(), FLASH_MS);
+  }
+
+  #plainFlash(color) {
+    this.flashes = screen.getAllDisplays().map(({ bounds }) => {
+      const win = new BrowserWindow({
+        ...bounds, frame: false, hasShadow: false, resizable: false, focusable: false, skipTaskbar: true, show: false,
+        title: 'Bljesak', backgroundColor: color, opacity: 0, webPreferences: { ...locked, javascript: false },
+      });
+      win.setIgnoreMouseEvents(true);
+      win.setAlwaysOnTop(true, 'screen-saver');
+      win.showInactive();
+      return win;
+    });
+    const start = Date.now();
+    const timer = setInterval(() => {
+      const t = (Date.now() - start) / 1000;
+      if (t >= 3 || !this.flashes.length) { clearInterval(timer); this.#endFlash(); return; }
+      for (const win of this.flashes) if (!win.isDestroyed()) win.setOpacity(0.6 * Math.sin((t % 1) * Math.PI));
+    }, 40);
   }
 
   #endFlash() {

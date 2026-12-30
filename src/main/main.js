@@ -11,7 +11,7 @@ const { getCertificate } = require('./cert');
 const { createCustomerServer } = require('./server');
 const { lanAddresses } = require('./network');
 const { dataUrl, sheetPdf } = require('./qr');
-const { Tunnel, reaches, DOWNLOAD_PAGE } = require('./tunnel');
+const { Tunnel, reaches, DOWNLOAD_PAGE, DOWNLOAD_WINDOWS_7 } = require('./tunnel');
 
 const testing = !app.isPackaged && process.env.BAR_ORDERS_DATA;
 // The folder keeps the first version's name, so its data is still found.
@@ -25,6 +25,9 @@ const vault = {
   seal: (value) => safeStorage.encryptString(value).toString('base64'),
   open: (value) => safeStorage.decryptString(Buffer.from(value, 'base64')),
 };
+
+// The version for Windows 7 is built on Electron 22, the last one that runs there.
+const lightDuty = Number(process.versions.electron.split('.')[0]) < 23;
 
 let win = null;
 let alerts = null;
@@ -147,7 +150,7 @@ async function checkOnce() {
     const info = tunnel.installed() ? await tunnel.status() : { state: 'NotRunning' };
     if (turningOn) return;
     if (info.state === 'Running' && `https://${info.host}` === publicUrl && !(await tunnel.isPublished(info.host, port))) {
-      await tunnel.run(['funnel', '--bg', tunnel.target(port)]);
+      await tunnel.publish(port);
     }
     const problem = info.state === 'NeedsLogin' ? 'Prijava u Tailscale je istekla pa gosti ne mogu naručivati.'
       : info.state !== 'Running' ? 'Tailscale nije uključen pa gosti ne mogu naručivati.'
@@ -166,7 +169,7 @@ function state() {
   const { floors, tables, categories, items, settings } = store.data;
   return {
     online: { ...online, installed: tunnel.installed() },
-    floor: FLOOR, floors, categories, items, settings, connection,
+    lightDuty, floor: FLOOR, floors, categories, items, settings, connection,
     // The secret codes stay out of the window; it asks for a QR picture when it needs one.
     tables: tables.map(({ token, ...table }) => table),
     orders: store.openOrders().map(({ requestId, fingerprint, ...order }) => order)
@@ -304,7 +307,7 @@ const ACTIONS = {
     setOnline({ reach: 'unknown', problem: '', expires: null });
     await requestSync();
   },
-  downloadTailscale: () => shell.openExternal(DOWNLOAD_PAGE),
+  downloadTailscale: () => shell.openExternal(lightDuty ? DOWNLOAD_WINDOWS_7 : DOWNLOAD_PAGE),
 };
 
 ipcMain.handle('bar:call', async (event, action, payload) => {

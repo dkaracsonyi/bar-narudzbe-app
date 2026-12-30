@@ -197,7 +197,10 @@ function createCustomerServer({ store, cert, key, limits = {} }) {
     });
   });
   server.maxConnections = MAX_SOCKETS;
+  const sockets = new Set();
   server.on('connection', (socket) => {
+    sockets.add(socket);
+    socket.on('close', () => sockets.delete(socket));
     const ip = socket.remoteAddress;
     if (!ip || isLoopback(ip)) return;
     const count = (socketsByAddress.get(ip) || 0) + 1;
@@ -252,7 +255,7 @@ function createCustomerServer({ store, cert, key, limits = {} }) {
       clearInterval(timer);
       store.off('change', onChange);
       server.close(resolve);
-      server.closeAllConnections();
+      for (const socket of sockets) socket.destroy(); // closeAllConnections is missing on Windows 7
     }),
   };
 }

@@ -808,7 +808,7 @@ const STEPS = {
 function renderConnection() {
   const root = $('connection');
   if (!root) return;
-  const { settings, connection, online } = S;
+  const { settings, connection, online, lightDuty } = S;
   const key = JSON.stringify([settings.mode, settings.publicUrl, connection.base, connection.error, online]);
   if (root.childElementCount && root.dataset.key === key) return;
   root.dataset.key = key;
@@ -841,7 +841,7 @@ function renderConnection() {
   } else if (!online.installed) {
     draw(title,
       h('p', {}, 'Potreban je besplatni program Tailscale, koji ovom računalu daje stalnu i sigurnu internetsku adresu. Instalira se samo jednom, a gosti ne trebaju ništa instalirati.'),
-      h('ol', {}, h('li', {}, 'Preuzmite i instalirajte Tailscale.'), h('li', {}, 'Vratite se ovamo. Aplikacija će vas voditi dalje.')),
+      h('ol', {}, h('li', {}, lightDuty ? 'Preuzmite i instalirajte verziju 1.44.3, zadnju za Windows 7. Novije se ne mogu instalirati.' : 'Preuzmite i instalirajte Tailscale.'), h('li', {}, 'Vratite se ovamo. Aplikacija će vas voditi dalje.')),
       h('button', { className: 'main', onclick: () => run('downloadTailscale') }, 'Preuzmi Tailscale'));
   } else {
     draw(title,
@@ -855,6 +855,7 @@ function renderConnection() {
 let themeKey = '';
 function update(next) {
   S = next;
+  document.documentElement.toggleAttribute('data-light-duty', S.lightDuty);
   const theme = JSON.stringify(S.settings.colors);
   if (theme !== themeKey) { themeKey = theme; applyTheme(S.settings.colors); }
   if (!tab) show(S.tables.length ? 'orders' : 'floor');

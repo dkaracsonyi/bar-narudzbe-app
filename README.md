@@ -4,13 +4,21 @@ Gosti skeniraju QR kod na stolu, biraju iz cjenika i naručuju. Konobar na raču
 
 ## Instalacija (Windows)
 
-Potreban je Windows 10 ili 11 (64-bitni). Na Windowsima XP, Vista, 7 i 8 aplikacija ne radi, a ni trenutačna verzija Tailscalea.
+Ovo vrijedi za Windows 10 i 11 (64-bitni). Za Windows 7 pogledajte [odjeljak niže](#windows-7). Windows XP i Vista nisu podržani.
 
 1. [Preuzmite instalaciju](https://github.com/dkaracsonyi/bar-narudzbe-app/releases/latest/download/Bar-Narudzbe-instalacija.exe) i pokrenite je. Program nije digitalno potpisan pa Windows prikaže upozorenje: odaberite **Dodatne informacije → Svejedno pokreni**.
 2. U aplikaciji otvorite **Postavke → Preuzmi Tailscale**, instalirajte ga i prijavite se, na primjer Google računom. Besplatan je.
 3. Vratite se u **Postavke** i pritisnite **Uključi internetsko naručivanje**. Ako se otvori stranica Tailscale, potvrdite. Aplikacija zatim sama nastavlja.
 
 To se radi samo jednom. Gosti ne trebaju ništa instalirati ni potvrđivati.
+
+## Windows 7
+
+1. Na računalu mora biti instaliran **Service Pack 1**.
+2. [Preuzmite instalaciju za Windows 7](https://github.com/dkaracsonyi/bar-narudzbe-app/releases/latest/download/Bar-Narudzbe-instalacija-Windows-7.exe) i pokrenite je.
+3. **Postavke → Preuzmi Tailscale** preuzima verziju 1.44.3, zadnju za Windows 7. Dalje je sve isto.
+
+Windows 7, ta verzija Tailscalea i dio aplikacije koji radi na njemu više ne dobivaju sigurnosne ispravke. Ako je moguće, koristite novije računalo. Tu verziju nismo mogli isprobati na pravom računalu s Windowsima 7.
 
 ## Prva večer
 
@@ -99,7 +107,7 @@ npm test
 npm run dist
 ```
 
-`npm run dist` izrađuje instalaciju u mapi `dist/`. `npm run test:e2e` pokreće pravu aplikaciju i simulirani mobitel; potreban je Playwright.
+`npm run dist` izrađuje instalaciju u mapi `dist/`, a `npm run dist:win7` onu za Windows 7 u mapi `dist-win7/`. `npm run test:e2e` pokreće pravu aplikaciju i simulirani mobitel; potreban je Playwright.
 
 | Datoteka | Uloga |
 | --- | --- |

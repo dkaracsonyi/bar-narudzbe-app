@@ -158,7 +158,7 @@ class Store extends EventEmitter {
 
   // Changes apply only if they validate AND reach the disk.
   #change(kind, fn) {
-    const before = structuredClone(this.data);
+    const before = JSON.parse(JSON.stringify(this.data)); // structuredClone is missing on Windows 7
     let result;
     try {
       result = fn(this.data);

@@ -79,19 +79,81 @@ jobs:
           path: dist/Bar-Narudzbe-instalacija.exe
           if-no-files-found: error
 
+  # The version for Windows 7. GitHub has no Windows 7 machines, so this proves the 32-bit program, not the old system.
+  windows7:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Full run on the older 32-bit Electron
+        shell: bash
+        run: |
+          mkdir -p ../old && (cd ../old && npm init -y > /dev/null && npm_config_arch=ia32 npm i --no-audit --no-fund electron@22.3.27)
+          npm i --no-save --no-package-lock playwright
+          npx playwright install chromium
+          mkdir -p shots
+          BAR_ORDERS_ELECTRON="$(cygpath -w "$PWD/../old/node_modules/electron/dist/electron.exe")" SHOTS=shots npm run test:e2e
+      - run: npm run dist:win7
+      - name: Install twice and open the finished app
+        shell: pwsh
+        run: |
+          $token = "TestTestTestTestTest12"
+          $data = "$env:APPDATA/Bar Orders"
+          New-Item -ItemType Directory -Force $data | Out-Null
+          $bar = '{"version":2,"nextOrderNumber":1,"tables":[{"id":"t1","name":"Stari stol","shape":"round","x":40,"y":40,"w":100,"h":100,"token":"' + $token + '"}],"categories":[],"items":[],"orders":[],"settings":{"barName":"Stari bar"}}'
+          [IO.File]::WriteAllText("$data/bar.json", $bar)
+          $first = 0
+          foreach ($round in 1..2) {
+            # The second time the app is open, as it will be when someone updates it.
+            $setup = Start-Process "dist-win7/Bar-Narudzbe-instalacija-Windows-7.exe" -ArgumentList "/S" -PassThru
+            if (-not $setup.WaitForExit(180000)) { throw "The installer did not finish" }
+            if ($setup.ExitCode -ne 0) { throw "The installer failed: $($setup.ExitCode)" }
+            if ($first -and (Get-Process -Id $first -ErrorAction SilentlyContinue)) { throw "The open copy was not closed" }
+            $exe = Get-ChildItem "$env:LOCALAPPDATA/Programs" -Recurse -Filter "Bar Narudzbe.exe" | Select-Object -First 1
+            if (-not $exe) { throw "The app was not installed" }
+            if (-not (Get-Process "Bar Narudzbe" -ErrorAction SilentlyContinue)) { Start-Process $exe.FullName }
+            $ok = $false
+            foreach ($i in 1..40) {
+              Start-Sleep 1
+              $menu = curl.exe -sk --max-time 3 "https://127.0.0.1:8443/api/t/$token/menu"
+              if ($menu -match "Stari stol") { $ok = $true; break }
+            }
+            if (-not $ok) { throw "The installed app did not answer" }
+            $first = (Get-Process "Bar Narudzbe" | Where-Object { $_.MainWindowTitle } | Select-Object -First 1).Id
+            "Round $round works, window process $first"
+          }
+          $bytes = [IO.File]::ReadAllBytes($exe.FullName)
+          $pe = [BitConverter]::ToInt32($bytes, 60)
+          $machine = [BitConverter]::ToUInt16($bytes, $pe + 4)
+          $needs = "$([BitConverter]::ToUInt16($bytes, $pe + 72)).$([BitConverter]::ToUInt16($bytes, $pe + 74))"
+          "Machine: {0:x}, lowest Windows version: $needs" -f $machine
+          if ($machine -ne 0x14c) { throw "Not a 32-bit program" }
+          if ([version]$needs -gt [version]"6.1") { throw "This would not start on Windows 7" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer-windows7
+          path: dist-win7/Bar-Narudzbe-instalacija-Windows-7.exe
+          if-no-files-found: error
+
   # Only this job may write to the repository, and it runs no project code.
   release:
-    needs: build
+    needs: [build, windows7]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: installer
+          pattern: installer*
+          merge-multiple: true
       - env:
           GH_TOKEN: ${{ github.token }}
           TAG: build-${{ github.run_number }}
         run: |
-          gh release create "$TAG" Bar-Narudzbe-instalacija.exe --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "Bar Narudžbe ($TAG)" --notes "Instalacija za Windows. Preuzmite Bar-Narudzbe-instalacija.exe i pokrenite je." --latest
+          gh release create "$TAG" Bar-Narudzbe-instalacija.exe Bar-Narudzbe-instalacija-Windows-7.exe --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Bar Narudžbe ($TAG)" --notes "Instalacija za Windows. Windows 10 i 11: Bar-Narudzbe-instalacija.exe. Windows 7: Bar-Narudzbe-instalacija-Windows-7.exe." --latest

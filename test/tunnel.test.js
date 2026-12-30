@@ -33,6 +33,18 @@ test('when everything is already on, nothing is asked', async () => {
   assert.ok(!fake.read().calls.some((c) => c.startsWith('up') || c.includes('--bg')));
 });
 
+test('the last Tailscale for Windows 7 is driven with its own commands, and waits for approval', async () => {
+  const { fake, opened, tunnel } = setup({ state: 'Running', version: '1.44.3-tcdea4432e', refusals: 5 });
+  const steps = [];
+  const { url } = await tunnel.turnOn(8443, { onStep: (s) => steps.push(s) });
+  assert.equal(url, 'https://bar-pc.tail1.ts.net');
+  assert.deepEqual(opened, ['https://login.tailscale.com/f/funnel?node=nXYZ']);
+  assert.equal(steps.at(-1), 'approve');
+  assert.equal(fake.read().target, 'https+insecure://127.0.0.1:8443');
+  await tunnel.turnOff();
+  assert.equal(fake.read().target, undefined);
+});
+
 test('refusals, a missing program and cancelling end with a clear message', async () => {
   await assert.rejects(setup({ state: 'Running', refuse: true }).tunnel.turnOn(8443), /not allowed here/);
   await assert.rejects(new Tunnel({ locate: () => null }).turnOn(8443), { code: 'not_installed' });

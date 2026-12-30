@@ -14,7 +14,7 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: pa
   const data = tempDir();
   const ts = fakeTailscale(data, { state: 'NeedsLogin' });
   const launch = () => _electron.launch({
-    executablePath: require('electron'), args: [path.join(__dirname, '..'), '--no-sandbox'],
+    executablePath: process.env.BAR_ORDERS_ELECTRON || require('electron'), args: [path.join(__dirname, '..'), '--no-sandbox'],
     env: { ...process.env, BAR_ORDERS_DATA: data, BAR_ORDERS_TAILSCALE: ts.script, BAR_ORDERS_NODE: process.execPath },
   });
   let app = await launch();
@@ -448,7 +448,7 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: pa
     await back.waitForSelector('.item');
     assert.equal(await back.textContent('#table'), 'Kut');
 
-    forgive(beforeMove, /^phone: .*ERR_(INCOMPLETE_CHUNKED_ENCODING|CONNECTION_REFUSED)/);
+    forgive(beforeMove, /^phone: .*ERR_(INCOMPLETE_CHUNKED_ENCODING|CONNECTION_REFUSED|CONNECTION_RESET)/);
     assert.deepEqual(problems, []);
     console.log('End-to-end run passed');
   } catch (err) {

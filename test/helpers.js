@@ -29,10 +29,17 @@ function fakeTailscale(dir, state) {
 const save = () => fs.writeFileSync(f, JSON.stringify(s));
 s.calls.push(a.join(' '));
 const host = 'bar-pc.tail1.ts.net';
-if (a[0] === 'status') console.log(JSON.stringify({ BackendState: s.state, Self: { DNSName: host + '.', KeyExpiry: s.expires } }));
+if (a[0] === 'status') console.log(JSON.stringify({ Version: s.version || '1.90.1-t1', BackendState: s.state, Self: { ID: 'nXYZ', DNSName: host + '.', KeyExpiry: s.expires } }));
 else if (a[0] === 'up') { console.error('\\nTo authenticate, visit:\\n\\n\\thttps://login.tailscale.com/a/abc123\\n'); if (!s.hang) s.state = 'Running'; }
 else if (a.join(' ') === 'funnel status --json') console.log(JSON.stringify(s.target ? { Web: { [host + ':443']: { Handlers: { '/': { Proxy: s.target } } } }, AllowFunnel: { [host + ':443']: true } } : {}));
-else if (a[1] === '--bg') {
+else if (s.version) { // 1.44: two commands, and no link to approve
+  if (a[0] === 'serve' && a[1] === 'https:443' && a[2] === '/' && a.length === 4) s.served = a[3];
+  else if (a.join(' ') === 'funnel 443 on') {
+    if (s.refusals-- > 0) { console.error('Funnel not available; "funnel" node attribute not set. See https://tailscale.com/s/no-funnel.'); save(); process.exit(1); }
+    s.target = s.served;
+  } else if (a.join(' ') === 'funnel 443 off') delete s.target;
+  else { console.error('flag provided but not defined'); save(); process.exit(1); }
+} else if (a[1] === '--bg') {
   if (s.refuse) { console.error('error: not allowed here'); save(); process.exit(1); }
   if (!s.approved) { console.log('\\nFunnel is not enabled on your tailnet.\\nTo enable, visit:\\n\\n         https://login.tailscale.com/f/funnel?node=xyz\\n'); s.approved = true; }
   else s.target = a[2];

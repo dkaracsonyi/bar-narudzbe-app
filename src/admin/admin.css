@@ -6,7 +6,7 @@
  */
 /* The dark set is the original look. The others apply when someone picks a background or panel colour (shared/theme.js). */
 :root, :root[data-panel=dark] :is(.bar, .ticket, .panel, .types, .items, .settings > *, .summary > div), :root[data-panel=mid] :is(.bar, .ticket, .panel, .types, .items, .settings > *, .summary > div) {
-  --text: #f2f8f7; --soft: #b3c8c8; --rose: #ff8f9e; --mint: #5fe0a6;
+  --text: #f2f8f7; --text-rgb: 242 248 247; --soft: #b3c8c8; --rose: #ff8f9e; --mint: #5fe0a6;
   --glass: rgb(255 255 255 / .085); --glass-up: rgb(255 255 255 / .15); --well: rgb(0 0 0 / .23); --track: rgb(0 0 0 / .32);
   --edge: rgb(255 255 255 / .17); --hair: rgb(255 255 255 / .11); --line: rgb(255 255 255 / .34);
   --shine: inset 0 1px 0 rgb(255 255 255 / .22); --options: #17303a;
@@ -16,15 +16,15 @@
   --soft: rgb(255 255 255 / .88); --rose: #ffe0e4; --glass: rgb(0 0 0 / .16); --glass-up: rgb(0 0 0 / .3); --edge: rgb(255 255 255 / .3);
 }
 :root[data-tone=light], :root[data-panel=light] :is(.bar, .ticket, .panel, .types, .items, .settings > *, .summary > div) {
-  --text: #10201f; --soft: rgb(16 32 31 / .8); --rose: #9c1836; --mint: #0d7a4d;
+  --text: #10201f; --text-rgb: 16 32 31; --soft: rgb(16 32 31 / .8); --rose: #9c1836; --mint: #0d7a4d;
   --glass: rgb(255 255 255 / .42); --glass-up: rgb(255 255 255 / .75); --well: rgb(255 255 255 / .5); --track: rgb(0 0 0 / .38);
   --edge: rgb(0 0 0 / .17); --hair: rgb(0 0 0 / .12); --line: rgb(0 0 0 / .42);
   --shine: inset 0 1px 0 rgb(255 255 255 / .6); --options: #fff;
   color-scheme: light;
 }
 :root {
-  --ink: #14201f; --accent: #ffc24a; --on-accent: var(--ink); --mark: #ffc24a; --dialog: rgb(24 48 56 / .92);
-  --table: #dbe9ea; --on-table: var(--ink); --waiting: #ffc24a; --on-waiting: var(--ink); --late: #c42c4a; --on-late: #fff;
+  --ink: #14201f; --accent: #ffc24a; --accent-rgb: 255 194 74; --on-accent: var(--ink); --mark: #ffc24a; --dialog: rgb(24 48 56 / .92);
+  --table: #dbe9ea; --on-table: var(--ink); --waiting: #ffc24a; --waiting-rgb: 255 194 74; --waiting-edge: #ffe4b0; --table-edge: #f4f8f8; --on-waiting: var(--ink); --late: #c42c4a; --on-late: #fff;
 }
 :is(.bar, .ticket, .panel, .types, .items, .settings > *, .summary > div) { color: var(--text); }
 :root[data-panel] :is(.bar, .ticket, .panel, .types, .items, .settings > *, .summary > div) { --mark: var(--panel-mark); }
@@ -83,7 +83,7 @@ button.danger-fill:hover:enabled { background: #d83a59; }
 .switch.wide { position: relative; width: 100%; justify-content: space-between; gap: 24px; padding-bottom: 14px; border-bottom: 1px solid var(--hair); white-space: normal; }
 .switch.wide small { display: block; font-size: 15px; font-weight: 400; color: var(--soft); }
 
-.notice { display: flex; align-items: center; gap: 16px; margin: 12px 18px 0; padding: 10px 12px 10px 20px; min-height: 52px; border-radius: 16px; background: rgb(from var(--accent) r g b / .2); border: 1px solid rgb(from var(--accent) r g b / .5); font-weight: 600; }
+.notice { display: flex; align-items: center; gap: 16px; margin: 12px 18px 0; padding: 10px 12px 10px 20px; min-height: 52px; border-radius: 16px; background: rgb(var(--accent-rgb) / .2); border: 1px solid rgb(var(--accent-rgb) / .5); font-weight: 600; }
 .notice button { margin-left: auto; flex: none; }
 
 main { flex: 1; min-height: 0; }
@@ -91,10 +91,10 @@ main > section { height: 100%; }
 
 /* Orders */
 #view-orders { position: relative; }
-.rail { height: 100%; display: flex; gap: 18px; align-items: flex-start; overflow-x: auto; overflow-y: hidden; padding: 20px 18px 24px; scrollbar-color: rgb(from var(--text) r g b / .3) transparent; }
+.rail { height: 100%; display: flex; gap: 18px; align-items: flex-start; overflow-x: auto; overflow-y: hidden; padding: 20px 18px 24px; scrollbar-color: rgb(var(--text-rgb) / .3) transparent; }
 .rail:empty { display: none; }
 .ticket { flex: 0 0 310px; max-height: 100%; display: flex; flex-direction: column; background: var(--panel, var(--glass)); border: 1px solid var(--edge); border-radius: 22px; box-shadow: var(--shine); overflow: hidden; }
-.ticket:first-child { flex-basis: 370px; background: var(--panel, var(--glass-up)); border-color: rgb(from var(--accent) r g b / .6); }
+.ticket:first-child { flex-basis: 370px; background: var(--panel, var(--glass-up)); border-color: rgb(var(--accent-rgb) / .6); }
 .ticket header { padding: 20px 22px 16px; }
 .ticket h2 { font-size: 32px; overflow-wrap: anywhere; }
 .ticket:first-child h2 { font-size: 42px; }
@@ -124,15 +124,15 @@ main > section { height: 100%; }
 .floor-wrap { flex: 1; min-height: 0; position: relative; }
 #floor { width: 100%; height: 100%; display: block; touch-action: none; }
 .floor-bg { fill: var(--well); stroke: var(--edge); }
-.floor-dot { fill: rgb(from var(--text) r g b / .16); }
+.floor-dot { fill: rgb(var(--text-rgb) / .16); }
 .floor-hint { position: absolute; inset: 0; display: grid; place-content: center; font-size: 20px; pointer-events: none; text-align: center; padding: 40px; }
 .t { cursor: grab; outline: none; }
 .t.dragging { cursor: grabbing; }
-.t .body { fill: var(--table); stroke: color-mix(in srgb, var(--table), #fff 70%); stroke-width: 1.5; }
-.t .chairs rect { fill: rgb(from var(--text) r g b / .24); stroke: rgb(from var(--text) r g b / .3); }
-.t.fixture .body { fill: rgb(from var(--text) r g b / .1); stroke: rgb(from var(--text) r g b / .35); }
-.t.waiting .body { fill: var(--waiting); stroke: color-mix(in srgb, var(--waiting), #fff 55%); }
-.t.waiting .chairs rect { fill: rgb(from var(--waiting) r g b / .5); }
+.t .body { fill: var(--table); stroke: var(--table-edge); stroke-width: 1.5; }
+.t .chairs rect { fill: rgb(var(--text-rgb) / .24); stroke: rgb(var(--text-rgb) / .3); }
+.t.fixture .body { fill: rgb(var(--text-rgb) / .1); stroke: rgb(var(--text-rgb) / .35); }
+.t.waiting .body { fill: var(--waiting); stroke: var(--waiting-edge); }
+.t.waiting .chairs rect { fill: rgb(var(--waiting-rgb) / .5); }
 .t.selected .body, .t:focus-visible .body { stroke: #37b98a; stroke-width: 5; }
 .t.selected.waiting .body { stroke: var(--text); }
 .t text { font-weight: 700; font-size: 19px; text-anchor: middle; dominant-baseline: central; pointer-events: none; fill: var(--on-table); }
@@ -172,7 +172,7 @@ main > section { height: 100%; }
 .blank { padding: 36px 0; }
 
 /* Settings */
-#view-settings { overflow-y: auto; scrollbar-color: rgb(from var(--text) r g b / .3) transparent; }
+#view-settings { overflow-y: auto; scrollbar-color: rgb(var(--text-rgb) / .3) transparent; }
 .settings { max-width: 1240px; margin: 0 auto; padding: 18px; display: grid; gap: 18px; grid-template-columns: 1fr 1fr; }
 .settings > * { display: grid; gap: 16px; justify-items: start; align-content: start; background: var(--panel, var(--glass)); border: 1px solid var(--edge); border-radius: 22px; box-shadow: var(--shine); padding: 26px 28px 28px; }
 .settings h1 { font-size: 23px; }
@@ -199,9 +199,9 @@ dialog[open] { animation: rise .18s ease-out; }
 .ticket .top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .ticket .top h2 { min-width: 0; }
 .ticket .cancel { flex: none; min-height: 36px; padding: 0 12px; font-size: 15px; background: none; box-shadow: none; }
-.ticket .call { display: flex; align-items: center; gap: 12px; margin: 0 10px; padding: 16px 14px; border-radius: 14px; background: rgb(from var(--accent) r g b / .2); font-size: 22px; font-weight: 700; }
+.ticket .call { display: flex; align-items: center; gap: 12px; margin: 0 10px; padding: 16px 14px; border-radius: 14px; background: rgb(var(--accent-rgb) / .2); font-size: 22px; font-weight: 700; }
 .ticket .call .icon { width: 30px; height: 30px; color: var(--mark); }
-.ticket .note { margin: 10px 10px 0; padding: 10px 14px; border-radius: 14px; border: 1px solid rgb(from var(--accent) r g b / .55); font-size: 18px; overflow-wrap: anywhere; user-select: text; }
+.ticket .note { margin: 10px 10px 0; padding: 10px 14px; border-radius: 14px; border: 1px solid rgb(var(--accent-rgb) / .55); font-size: 18px; overflow-wrap: anywhere; user-select: text; }
 .ticket .actions { display: grid; grid-template-columns: 1fr 1.35fr; gap: 10px; }
 .ticket .actions .coming, .ticket:not(:first-child) footer .coming { background: none; border-color: var(--edge); color: var(--text); }
 .ticket .actions .coming[aria-pressed=true], .ticket:not(:first-child) footer .coming[aria-pressed=true] { background: #1b7f5b; border-color: transparent; color: #fff; }
@@ -251,3 +251,8 @@ input[type=color]::-webkit-color-swatch { border: 0; border-radius: 7px; }
 .colors > div { display: flex; align-items: center; gap: 14px; min-height: 64px; border-bottom: 1px solid var(--hair); }
 .colors label { flex: 1; display: flex; align-items: center; gap: 14px; font-weight: 600; cursor: pointer; }
 .colors .reset { min-height: 36px; padding: 0 12px; font-size: 15px; }
+
+/* Old computers (the Windows 7 version): no live blur and no movement to compute. */
+:root[data-light-duty] dialog::backdrop { backdrop-filter: none; background: rgb(4 14 18 / .78); }
+:root[data-light-duty] .toast { backdrop-filter: none; }
+:root[data-light-duty] dialog { animation: none; }

@@ -11,13 +11,16 @@ const { spawn } = require('node:child_process');
 const { UserError } = require('./validate');
 
 const DOWNLOAD_PAGE = 'https://tailscale.com/download';
+// Tailscale 1.44 is the last series for Windows 7. This installer holds both the 32-bit and 64-bit program.
+const DOWNLOAD_WINDOWS_7 = 'https://pkgs.tailscale.com/stable/tailscale-setup-1.44.3.exe';
 const LOGIN_URL = /https:\/\/login\.tailscale\.com\/[\w\-./?=&%]+/;
 const PATIENCE_MS = 10 * 60_000; // time for the person to sign in or approve
 
 function findTailscale() {
   // Fixed locations only, so another program can't slip its own “tailscale” in.
   const places = {
-    win32: [path.join(process.env.ProgramFiles || 'C:\\Program Files', 'Tailscale', 'tailscale.exe')],
+    // A 32-bit program on 64-bit Windows is told the wrong ProgramFiles; ProgramW6432 is the real one.
+    win32: [process.env.ProgramW6432, process.env.ProgramFiles, 'C:\\Program Files'].filter(Boolean).map((p) => path.join(p, 'Tailscale', 'tailscale.exe')),
     darwin: ['/Applications/Tailscale.app/Contents/MacOS/Tailscale', '/usr/local/bin/tailscale', '/opt/homebrew/bin/tailscale'],
   }[process.platform] || ['/usr/bin/tailscale', '/usr/local/bin/tailscale'];
   return places.find((p) => fs.existsSync(p)) || null;
@@ -64,7 +67,10 @@ class Tunnel {
       console.error('tailscale status:', all);
       return { state: 'NotRunning', host: '', expires: null };
     }
+    const [major, minor] = (info.Version || '').split('.').map(Number);
+    this.old = major === 1 && minor < 52; // before 1.52, publishing took two commands and gave no approval link
     return {
+      id: info.Self?.ID || '',
       state: info.BackendState,
       host: (info.Self?.DNSName || '').replace(/\.$/, '').toLowerCase(),
       expires: info.Self?.KeyExpiry ? Date.parse(info.Self.KeyExpiry) : null,
@@ -80,6 +86,13 @@ class Tunnel {
       const at = `${host}:443`;
       return config.AllowFunnel?.[at] === true && config.Web?.[at]?.Handlers?.['/']?.Proxy === this.target(port);
     } catch { return false; }
+  }
+
+  // Expects status() to have run before, which finds out how old Tailscale is.
+  async publish(port, options) {
+    if (!this.old) return this.run(['funnel', '--bg', this.target(port)], options);
+    const served = await this.run(['serve', 'https:443', '/', this.target(port)], options);
+    return served.code === 0 ? this.run(['funnel', '443', 'on'], options) : served;
   }
 
   async turnOn(port, { signal, onStep = () => {} } = {}) {
@@ -113,12 +126,14 @@ class Tunnel {
       if (Date.now() >= deadline) throw tooSlow();
       onStep(opened.size ? 'approve' : 'publish');
       const before = opened.size;
-      const { code, all } = await this.run(['funnel', '--bg', this.target(port)], {
-        ...long(), onLink: (url) => { onLink(url); onStep('approve'); },
-      });
+      const approve = (url) => { onLink(url); onStep('approve'); };
+      const { code, all } = await this.publish(port, { ...long(), onLink: approve });
+      // The page newer versions link to; an old one only says that Funnel is not enabled yet.
+      const awaiting = this.old && info.id && /Funnel not (enabled|available)/.test(all);
+      if (awaiting) approve(`https://login.tailscale.com/f/funnel?node=${encodeURIComponent(info.id)}`);
       if (await this.isPublished(info.host, port, { signal })) break;
       // Without a link there is nothing the person could still be approving.
-      if (code !== 0 && opened.size === before && ++refused >= 3) {
+      if (code !== 0 && !awaiting && opened.size === before && ++refused >= 3) {
         console.error('tailscale funnel:', all);
         throw new UserError(`Tailscale nije dopustio internetsku adresu: ${all.trim().split('\n').pop().slice(0, 200)}`);
       }
@@ -128,7 +143,9 @@ class Tunnel {
   }
 
   async turnOff() {
-    if (this.installed()) await this.run(['funnel', '--https=443', 'off']);
+    if (!this.installed()) return;
+    await this.status();
+    await this.run(this.old ? ['funnel', '443', 'off'] : ['funnel', '--https=443', 'off']);
   }
 }
 
@@ -164,4 +181,4 @@ async function publicLookup(host) {
   }
 }
 
-module.exports = { Tunnel, reaches, DOWNLOAD_PAGE };
+module.exports = { Tunnel, reaches, DOWNLOAD_PAGE, DOWNLOAD_WINDOWS_7 };
