@@ -4,11 +4,27 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const { spawn } = require('node:child_process');
 const { _electron, chromium, devices } = require('playwright');
 const { tempDir, fakeTailscale } = require('./helpers');
 
 const shots = process.env.SHOTS;
 const shot = async (page, name) => { if (shots) await page.screenshot({ path: path.join(shots, `${name}.png`) }); };
+
+// Needs a real desktop: the screen must take the colour of the flash, with the programs below still visible.
+async function watchScreen(color = 'amber') {
+  if (process.platform !== 'win32') return async () => {};
+  const ps = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, 'flash.ps1'), color], { stdio: ['ignore', 'pipe', 'inherit'] });
+  let out = '';
+  const finished = new Promise((resolve) => ps.on('close', resolve));
+  await Promise.race([finished, new Promise((resolve) => ps.stdout.on('data', (d) => { out += d; if (out.includes('ready')) resolve(); }))]);
+  return async (what) => {
+    await finished;
+    console.log(`Flash on screen, ${what}:`, out.replace('ready', '').trim());
+    const seen = JSON.parse(out.slice(out.indexOf('{')));
+    assert.ok(seen.tint > 40 && seen.shades > 8, `the ${what} is visible and lets the screen show through`);
+  };
+}
 
 (async () => {
   const data = tempDir();
@@ -158,29 +174,13 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: pa
     // Away from the orders, a new one flashes the screen and shows a notification that stays
     const flashed = app.waitForEvent('window', { predicate: async (w) => (await w.title()) === 'Bljesak' });
     const popped = app.waitForEvent('window', { predicate: async (w) => (await w.title()) === 'Nova narudžba' });
+    const watch = await watchScreen();
     await phone.click('#send');
     await phone.waitForSelector('#sent[open]');
     const [flash, card] = await Promise.all([flashed, popped]);
     const closed = flash.waitForEvent('close');
-    if (process.platform === 'win32') {
-      // Needs a real desktop: the screen must turn amber, with the programs below still visible.
-      const seen = await app.evaluate(async ({ desktopCapturer }) => {
-        let best = { amber: -255, shades: 0 };
-        for (let i = 0; i < 8; i++) {
-          const [source] = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 320, height: 180 } });
-          const px = source.thumbnail.toBitmap(); // blue, green, red, alpha
-          let sum = 0;
-          const shades = new Set();
-          for (let p = 0; p < px.length; p += 4) { sum += px[p + 2] - px[p]; shades.add((px[p] >> 4) * 256 + (px[p + 1] >> 4) * 16 + (px[p + 2] >> 4)); }
-          const amber = sum / (px.length / 4);
-          if (amber > best.amber) best = { amber, shades: shades.size };
-        }
-        return best;
-      });
-      console.log('Flash on screen:', JSON.stringify(seen));
-      assert.ok(seen.amber > 40 && seen.shades > 8, 'the flash is visible and see-through');
-    }
     await closed;
+    await watch('see-through flash');
     const placed = await app.evaluate(({ BrowserWindow }) => {
       const w = BrowserWindow.getAllWindows().find((x) => x.getTitle() === 'Nova narudžba');
       return [w.isVisible(), w.isAlwaysOnTop()];
@@ -400,6 +400,14 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: pa
     const paleCard = app.windows().find((w) => w.url().endsWith('card.html'));
     await shot(paleCard, '22-light-card');
     await blue.waitForEvent('close');
+    // On Windows 7 without Aero, a plain window fades in and out instead
+    await app.evaluate(({ systemPreferences }) => { systemPreferences.isAeroGlassEnabled = () => false; });
+    const watchPlain = await watchScreen('blue');
+    const plain = app.waitForEvent('window', { predicate: (w) => w.url() === 'about:blank' || w.url() === '' });
+    await win.click('button:has-text("Isprobaj")');
+    await (await plain).waitForEvent('close');
+    await watchPlain('plain flash');
+    await app.evaluate(({ systemPreferences }) => { delete systemPreferences.isAeroGlassEnabled; });
     await win.click('[aria-label="Bljesak zaslona"][role=switch] + i');
     await win.click('button:has-text("Isprobaj")');
     await win.waitForTimeout(700);
@@ -456,7 +464,16 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: pa
     await shot(win, 'failure').catch(() => {}); // the window may be gone by now
     process.exitCode = 1;
   } finally {
-    await browser.close();
-    await app.evaluate(({ app: a }) => a.exit(0)).catch(() => {});
+    const program = app.process();
+    const gone = new Promise((resolve) => { if (program.exitCode !== null) resolve(true); else program.once('exit', () => resolve(true)); });
+    app.evaluate(({ app: a }) => a.exit(0)).catch(() => {});
+    const closedItself = await Promise.race([gone, new Promise((resolve) => setTimeout(resolve, 10000, false))]);
+    if (!closedItself) {
+      console.error('The app did not close by itself');
+      process.exitCode = 1;
+      program.kill('SIGKILL');
+    }
+    await Promise.race([browser.close(), new Promise((resolve) => setTimeout(resolve, 10000))]);
+    process.exit();
   }
 })();

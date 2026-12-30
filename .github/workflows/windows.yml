@@ -11,7 +11,7 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -67,6 +67,12 @@ jobs:
           $image = New-Object System.Drawing.Bitmap $b.Width, $b.Height
           [System.Drawing.Graphics]::FromImage($image).CopyFromScreen(0, 0, 0, 0, $image.Size)
           $image.Save("$PWD/shots/installed.png")
+          # Closing the window must end the whole program.
+          $all = Get-Process "Bar Narudzbe"
+          ($all | Where-Object { $_.MainWindowTitle } | Select-Object -First 1).CloseMainWindow() | Out-Null
+          foreach ($i in 1..15) { Start-Sleep 1; if (-not (Get-Process "Bar Narudzbe" -ErrorAction SilentlyContinue)) { break } }
+          if (Get-Process "Bar Narudzbe" -ErrorAction SilentlyContinue) { throw "The app stayed open after its window was closed" }
+          "Closed by itself after $i s"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -82,7 +88,7 @@ jobs:
   # The version for Windows 7. GitHub has no Windows 7 machines, so this proves the 32-bit program, not the old system.
   windows7:
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -97,7 +103,13 @@ jobs:
           npm i --no-save --no-package-lock playwright
           npx playwright install chromium
           mkdir -p shots
-          BAR_ORDERS_ELECTRON="$(cygpath -w "$PWD/../old/node_modules/electron/dist/electron.exe")" SHOTS=shots npm run test:e2e
+          BAR_ORDERS_ELECTRON="$(cygpath -w "$PWD/../old/node_modules/electron/dist/electron.exe")" SHOTS=shots timeout 240 npm run test:e2e
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots-windows7
+          path: shots
+          if-no-files-found: ignore
       - run: npm run dist:win7
       - name: Install twice and open the finished app
         shell: pwsh
@@ -127,6 +139,12 @@ jobs:
             $first = (Get-Process "Bar Narudzbe" | Where-Object { $_.MainWindowTitle } | Select-Object -First 1).Id
             "Round $round works, window process $first"
           }
+          # Closing the window must end the whole program.
+          $all = Get-Process "Bar Narudzbe"
+          ($all | Where-Object { $_.MainWindowTitle } | Select-Object -First 1).CloseMainWindow() | Out-Null
+          foreach ($i in 1..15) { Start-Sleep 1; if (-not (Get-Process "Bar Narudzbe" -ErrorAction SilentlyContinue)) { break } }
+          if (Get-Process "Bar Narudzbe" -ErrorAction SilentlyContinue) { throw "The app stayed open after its window was closed" }
+          "Closed by itself after $i s"
           $bytes = [IO.File]::ReadAllBytes($exe.FullName)
           $pe = [BitConverter]::ToInt32($bytes, 60)
           $machine = [BitConverter]::ToUInt16($bytes, $pe + 4)
