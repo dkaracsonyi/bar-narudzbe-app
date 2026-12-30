@@ -110,6 +110,13 @@ fieldset input:focus-visible + span { outline: 3px solid var(--amber); outline-o
 .mine li + li { border-top: 1px solid var(--hair); }
 .mine li span { min-width: 0; overflow-wrap: anywhere; }
 .mine li strong { flex: none; padding: 4px 11px; border-radius: 10px; background: var(--glass-up); font-size: 15px; }
+.mine h2 small { font-size: 15px; font-weight: 400; color: var(--soft); }
+#last ul { background: var(--glass); }
+#last li { padding: 9px 0; }
+#last .price { display: block; color: var(--amber); font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
+#last .add, #last .count { flex: none; }
+#last .sold { flex: none; color: var(--soft); font-weight: 600; }
+#last .plain { margin: 4px 4px 0; }
 .mine .coming strong { background: var(--amber); color: var(--ink); }
 .mine .done strong { background: #1b7f5b; }
 .mine .cancelled strong { background: #a3263f; }

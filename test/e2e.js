@@ -221,6 +221,46 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: pa
     await win.click('.ticket:nth-child(2) .actions .main');
     await phone.waitForSelector('#mine li.done');
 
+    // Scanning again in a new tab: the last order is there, and its drinks can be added one by one
+    for (const table of ['Kut', 'Galerija']) {
+      const rescan = await phone.context().newPage();
+      await rescan.goto(url(table));
+      await rescan.waitForSelector('#last li');
+      assert.match(await rescan.textContent('#last-list'), /^2× Pale ale4,50/);
+      assert.ok(await rescan.isHidden('#basket'), 'nothing is added by itself');
+      await rescan.click('[aria-label="Dodaj ponovno: Pale ale"]');
+      await rescan.click('#last [aria-label="Dodaj jedan: Pale ale"]');
+      assert.match(await rescan.textContent('#open-review'), /2 artikla.*9,00/);
+      await rescan.waitForTimeout(300);
+      await shot(rescan, `25-rescan-${table}`);
+      await win.click('#tab-menu');
+      await win.click('[aria-label="Dostupno: Pale ale"] + i');
+      await rescan.waitForSelector('#last .sold');
+      assert.ok(await rescan.isHidden('#basket'));
+      await win.click('[aria-label="Dostupno: Pale ale"] + i');
+      await rescan.click('[aria-label="Dodaj ponovno: Pale ale"]');
+      await rescan.click('#open-review');
+      assert.equal(await rescan.inputValue('#name'), '<img src=x onerror=alert(1)>');
+      assert.equal(await rescan.locator('#form input:checked').count(), 0);
+      await rescan.close();
+    }
+    // Another phone at the same table sees nothing of it, and yesterday's order is forgotten
+    const stranger = await phoneAt('Kut');
+    assert.ok(await stranger.isHidden('#last'));
+    await stranger.evaluate((id) => localStorage.setItem('last-order', JSON.stringify({ at: Date.now() - 13 * 3600_000, name: 'X', items: [{ id, quantity: 1 }] })), saved().items[0].id);
+    await stranger.reload();
+    await stranger.waitForSelector('.item');
+    assert.ok(await stranger.isHidden('#last'));
+    // A long one is shortened
+    await stranger.evaluate((ids) => localStorage.setItem('last-order', JSON.stringify({ at: Date.now(), name: 'X', items: [...ids, 'deleted'].map((id) => ({ id, quantity: 1 })) })), saved().items.map((i) => i.id));
+    await stranger.reload();
+    await stranger.waitForSelector('#last li');
+    assert.equal(await stranger.locator('#last li').count(), 4);
+    await stranger.click('#last-more');
+    assert.equal(await stranger.locator('#last li').count(), 7);
+    await stranger.close();
+    await win.click('#tab-orders');
+
     // More orders: oldest stays leftmost
     for (const [table, name, drink] of [['Prozor 1', 'Marta', 'Cappuccino'], ['Dugi stol', 'Hrvoje', 'Pilsner'], ['Prozor 2', 'Željka', 'Plavac mali']]) {
       const other = await phoneAt(table);

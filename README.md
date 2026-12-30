@@ -4,6 +4,8 @@ Gosti skeniraju QR kod na stolu, biraju iz cjenika i naručuju. Konobar na raču
 
 ## Instalacija (Windows)
 
+Potreban je Windows 10 ili 11 (64-bitni). Na Windowsima XP, Vista, 7 i 8 aplikacija i Tailscale ne rade.
+
 1. [Preuzmite instalaciju](https://github.com/dkaracsonyi/bar-narudzbe-app/releases/latest/download/Bar-Narudzbe-instalacija.exe) i pokrenite je. Program nije digitalno potpisan pa Windows prikaže upozorenje: odaberite **Dodatne informacije → Svejedno pokreni**.
 2. U aplikaciji otvorite **Postavke → Preuzmi Tailscale**, instalirajte ga i prijavite se, na primjer Google računom. Besplatan je.
 3. Vratite se u **Postavke** i pritisnite **Uključi internetsko naručivanje**. Ako se otvori stranica Tailscale, potvrdite. Aplikacija zatim sama nastavlja.
@@ -22,6 +24,7 @@ To se radi samo jednom. Gosti ne trebaju ništa instalirati ni potvrđivati.
 
 - **Stižem** (nije obavezno): gost na mobitelu vidi da je konobar na putu. **Gotovo** uklanja narudžbu s popisa.
 - **Otkaži** uklanja lažnu ili pogrešnu narudžbu. Ona se ne računa u promet.
+- Gost koji ponovno skenira kod vidi svoju zadnju narudžbu i može iz nje dodati pojedina pića. Pamti je samo njegov mobitel, 12 sati, i radi i za drugim stolom.
 - Gosti mogu i pozvati konobara ili zatražiti račun. Pozivi čekaju u istom redu kao narudžbe i rade i kad su narudžbe pauzirane.
 
 ## Katovi

@@ -8,18 +8,34 @@
   const MAX_LINES = 30;
   const KEY = `basket:${token}`;
 
+  // The last order stays on this phone only, so a guest who scans again, even at another table, can repeat it.
+  const LAST = 'last-order';
+  const DAY = 12 * 3600_000;
+  const LAST_SHOWN = 4;
+  let last = loadLast();
+  let allOfLast = false;
+
   let menu = null;
   let filter = 'all';
   let sending = false;
   // items: id -> { quantity, name, price }, as this person last saw them
   let basket = load();
 
+  function loadLast() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(LAST));
+      if (Date.now() - saved.at < DAY && Array.isArray(saved.items)) return saved;
+      localStorage.removeItem(LAST);
+    } catch { /* nothing usable was saved */ }
+    return null;
+  }
+
   function load() {
     try {
       const saved = JSON.parse(sessionStorage.getItem(KEY));
       if (saved && typeof saved.items === 'object') return { requestId: newId(), name: '', payment: '', note: '', ...saved };
     } catch { /* private mode or damaged: start empty */ }
-    return { requestId: newId(), items: {}, name: '', payment: '', note: '' };
+    return { requestId: newId(), items: {}, name: typeof last?.name === 'string' ? last.name : '', payment: '', note: '' };
   }
   function save() {
     try { sessionStorage.setItem(KEY, JSON.stringify(basket)); } catch { /* works without it */ }
@@ -105,8 +121,29 @@
     (root.querySelector(`[data-focus="${CSS.escape(had)}"]:enabled`) || root.querySelector(`[data-focus$=":${CSS.escape(id)}"]:enabled`))?.focus();
   }
 
+  const addButton = (item, label) => h('button', {
+    type: 'button', className: 'add', 'aria-label': `${label}: ${item.name}`, 'data-focus': `Add:${item.id}`, disabled: !menu.accepting, onclick: () => setQuantity(item, 1),
+  }, 'Dodaj');
+
+  // Names, prices and availability come from today's menu; what is no longer on it is left out.
+  function renderLast() {
+    const items = (last?.items || []).map((l) => ({ ordered: l?.quantity, item: menu.items.find((i) => i.id === l?.id) })).filter((l) => l.item);
+    $('last').hidden = !items.length;
+    if (!items.length) return;
+    $('last-time').textContent = `u ${new Date(last.at).toLocaleTimeString('hr-HR', { hour: '2-digit', minute: '2-digit' })}`;
+    keepFocus($('last-list'), () => $('last-list').replaceChildren(...items.slice(0, allOfLast ? undefined : LAST_SHOWN).map(({ ordered, item }) => {
+      const quantity = basket.items[item.id]?.quantity || 0;
+      return h('li', {}, h('span', {}, `${ordered}× ${item.name}`, h('span', { className: 'price' }, money(item.price))),
+        !item.available ? h('span', { className: 'sold' }, 'Rasprodano') : quantity ? counter(item, quantity) : addButton(item, 'Dodaj ponovno'));
+    })));
+    $('last-more').hidden = allOfLast || items.length <= LAST_SHOWN;
+    $('last-more').textContent = `Prikaži sve (${items.length})`;
+  }
+  $('last-more').addEventListener('click', () => { allOfLast = true; renderLast(); });
+
   function render() {
     if (!menu) return;
+    renderLast();
     document.title = `${menu.barName} – cjenik`;
     $('bar').textContent = menu.barName;
     $('table').textContent = menu.table;
@@ -135,7 +172,7 @@
           h('div', {}, h('h3', {}, item.name), item.description && h('p', {}, item.description), h('p', { className: 'price' }, money(item.price))),
           !item.available ? h('span', { className: 'sold' }, 'Rasprodano')
             : quantity ? counter(item, quantity)
-              : h('button', { type: 'button', className: 'add', 'aria-label': `Dodaj: ${item.name}`, 'data-focus': `Add:${item.id}`, disabled: !menu.accepting, onclick: () => setQuantity(item, 1) }, 'Dodaj'));
+              : addButton(item, 'Dodaj'));
       }))) : [h('p', { className: 'message' }, 'Cjenik je trenutačno prazan. Pitajte konobara što je u ponudi.')])));
 
     const count = lines().reduce((n, l) => n + l.quantity, 0);
@@ -170,7 +207,7 @@
 
   function gone(text) {
     menu = null;
-    $('calls').hidden = $('mine').hidden = true;
+    $('calls').hidden = $('mine').hidden = $('last').hidden = true;
     events?.close();
     for (const d of [$('review'), $('sent'), $('call')]) if (d.open) d.close();
     $('types').hidden = $('basket').hidden = $('banner').hidden = true;
@@ -216,6 +253,9 @@
       });
       if (status === 200 || status === 201) {
         remember(basket.requestId);
+        last = { at: Date.now(), name: basket.name, items: ordered.map(({ id, quantity }) => ({ id, quantity })) };
+        allOfLast = false;
+        try { localStorage.setItem(LAST, JSON.stringify(last)); } catch { /* lasts until the page closes */ }
         basket = { requestId: newId(), items: {}, name: basket.name, payment: basket.payment, note: '' };
         save();
         $('sent-text').textContent = `Konobar ju je primio (${data.table}).`;
@@ -241,7 +281,6 @@
   // ---------- Progress of this phone's own requests ----------
 
   const SENT = `sent:${token}`;
-  const DAY = 12 * 3600_000;
   let sent = [];
   try { sent = (JSON.parse(localStorage.getItem(SENT)) || []).filter((s) => Date.now() - s.at < DAY); } catch { /* start empty */ }
 
