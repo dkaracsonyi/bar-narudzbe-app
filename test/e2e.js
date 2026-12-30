@@ -1,6 +1,6 @@
 'use strict';
 /* Drives the real desktop app and a real phone-sized browser together.
-   Needs Playwright: `npm i --no-save playwright` first. */
+   Needs Playwright: `npm i --no-save playwright@1.63.0` first (later ones cannot drive Electron 22). */
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');

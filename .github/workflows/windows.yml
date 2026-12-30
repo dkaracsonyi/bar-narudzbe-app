@@ -23,7 +23,7 @@ jobs:
       - name: Full run with a simulated phone
         shell: bash
         run: |
-          npm i --no-save --no-package-lock playwright
+          npm i --no-save --no-package-lock playwright@1.63.0 # later ones cannot drive Electron 22
           npx playwright install chromium
           mkdir -p shots
           SHOTS=shots npm run test:e2e
@@ -100,7 +100,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p ../old && (cd ../old && npm init -y > /dev/null && npm_config_arch=ia32 npm i --no-audit --no-fund electron@22.3.27)
-          npm i --no-save --no-package-lock playwright
+          npm i --no-save --no-package-lock playwright@1.63.0 # later ones cannot drive Electron 22
           npx playwright install chromium
           mkdir -p shots
           BAR_ORDERS_ELECTRON="$(cygpath -w "$PWD/../old/node_modules/electron/dist/electron.exe")" SHOTS=shots timeout 240 npm run test:e2e
