@@ -228,6 +228,13 @@ test('import adds new items, updates prices and removes nothing', () => {
   assert.deepEqual(store.data, before);
 });
 
+test('guests never receive the descriptions', () => {
+  const { store, beer } = barWithMenu();
+  store.saveItem({ ...beer, description: 'samo za konobara' });
+  assert.equal(store.data.items.find((i) => i.id === beer.id).description, 'samo za konobara');
+  assert.ok(!JSON.stringify(store.publicMenu()).includes('samo za konobara'));
+});
+
 test('the receipt printer settings are checked', () => {
   const { store } = barWithMenu();
   store.updateSettings({ printer: 'POS-58', paper: 58, slipNames: true });

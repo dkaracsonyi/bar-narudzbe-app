@@ -169,7 +169,7 @@
       h('section', {}, h('h2', {}, c.name), menu.items.filter((i) => i.categoryId === c.id).map((item) => {
         const quantity = basket.items[item.id]?.quantity || 0;
         return h('article', { className: `item${item.available ? '' : ' off'}${quantity ? ' chosen' : ''}` },
-          h('div', {}, h('h3', {}, item.name), item.description && h('p', {}, item.description), h('p', { className: 'price' }, money(item.price))),
+          h('div', {}, h('h3', {}, item.name), h('p', { className: 'price' }, money(item.price))),
           !item.available ? h('span', { className: 'sold' }, 'Rasprodano')
             : quantity ? counter(item, quantity)
               : addButton(item, 'Dodaj'));

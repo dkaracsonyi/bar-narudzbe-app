@@ -294,8 +294,8 @@ class Store extends EventEmitter {
     return {
       barName: settings.barName, currency: settings.currency, accepting: settings.accepting,
       categories: categories.map(({ id: cid, name }) => ({ id: cid, name })),
-      items: items.map(({ id: iid, categoryId, name, description, price, available }) =>
-        ({ id: iid, categoryId, name, description, price, available })),
+      items: items.map(({ id: iid, categoryId, name, price, available }) =>
+        ({ id: iid, categoryId, name, price, available })), // descriptions are for the waiter only
     };
   }
 

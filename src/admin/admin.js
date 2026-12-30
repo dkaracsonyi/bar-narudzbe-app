@@ -563,7 +563,7 @@ function editItem(item) {
   const type = h('select', {}, S.categories.map((c) => h('option', { value: c.id, selected: c.id === (item?.categoryId || selectedType) }, c.name)));
   openForm({
     title: item ? 'Uredi artikl' : 'Dodaj artikl', button: item ? 'Spremi' : 'Dodaj artikl',
-    body: [field('Ime', name), field('Opis', description, 'Nije obavezno. Količina, sastojci ili alergeni'), field(`Cijena (${S.settings.currency})`, price), field('Vrsta', type)],
+    body: [field('Ime', name), field('Opis', description, 'Nije obavezno. Vidi ga samo konobar, gosti ne.'), field(`Cijena (${S.settings.currency})`, price), field('Vrsta', type)],
     submit: () => call('saveItem', { id: item?.id, categoryId: type.value, name: name.value, description: description.value, price: parsePrice(price.value) }),
   });
 }
