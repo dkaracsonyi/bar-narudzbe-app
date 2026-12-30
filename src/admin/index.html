@@ -41,6 +41,7 @@
   </section>
   <section id="view-floor" role="tabpanel" aria-labelledby="tab-floor" hidden>
     <div class="floor-main">
+      <div id="floors" class="floors" role="group" aria-label="Katovi"></div>
       <div class="tools">
         <button data-add="round"><svg class="icon" aria-hidden="true"><use href="#i-round"/></svg>Dodaj okrugli stol</button>
         <button data-add="square"><svg class="icon" aria-hidden="true"><use href="#i-square"/></svg>Dodaj četvrtasti stol</button>
@@ -49,7 +50,7 @@
         <button class="push" id="save-all">Spremi sve QR kodove</button>
       </div>
       <div class="floor-wrap"><svg id="floor" role="group" aria-label="Tlocrt"></svg>
-      <p id="floor-empty" class="floor-hint">Dodajte prvi stol pa ga povucite na mjesto na kojem stoji u baru.</p></div>
+      <p id="floor-empty" class="floor-hint">Ovdje još nema stolova. Dodajte prvi pa ga povucite na mjesto na kojem stoji u baru.</p></div>
     </div>
     <aside id="table-panel" class="panel"></aside>
   </section>
@@ -64,6 +65,7 @@
 <div id="toast" class="toast" role="status" hidden></div>
 <script src="../shared/money.js"></script>
 <script src="../shared/table.js"></script>
+<script src="../shared/theme.js"></script>
 <script src="admin.js"></script>
 </body>
 </html>

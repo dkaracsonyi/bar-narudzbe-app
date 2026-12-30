@@ -248,3 +248,56 @@ test('a backup restores on another computer with the same QR codes', () => {
   }
   assert.deepEqual(fresh.data, before);
 });
+
+test('each floor keeps its own tables, and orders follow their table', () => {
+  const { store, table, beer } = barWithMenu();
+  const [ground, first] = store.data.floors;
+  assert.equal(table.floorId, ground.id);
+  store.placeOrder(table, order(beer));
+  const upstairs = store.addTable({ shape: 'round', floorId: first.id });
+  assert.deepEqual([upstairs.x, upstairs.y], [table.x, table.y], 'the same spot is free on another floor');
+  store.updateTable({ id: table.id, floorId: first.id });
+  assert.equal(store.data.orders[0].floorId, first.id);
+  const moved = store.data.tables.find((t) => t.id === table.id);
+  assert.notDeepEqual([moved.x, moved.y], [upstairs.x, upstairs.y], 'moved tables do not land on top of others');
+  assert.equal(moved.token, table.token, 'the printed code stays valid');
+  assert.throws(() => store.removeFloor({ id: first.id }), /nije prazan/);
+  assert.throws(() => store.addTable({ shape: 'round', floorId: 'nowhere' }), /više ne postoji/);
+  assert.throws(() => store.saveFloor({ name: 'prizemlje' }), /već postoji/);
+  store.removeFloor({ id: ground.id });
+  assert.throws(() => store.removeFloor({ id: first.id }), /barem jedan/);
+});
+
+test('a version 3 plan becomes the ground floor with its codes intact', () => {
+  const { dir, store, table, beer } = barWithMenu();
+  store.placeOrder(table, order(beer));
+  const old = structuredClone(store.data);
+  old.version = 3;
+  delete old.floors;
+  delete old.settings.colors;
+  for (const entry of [...old.tables, ...old.orders]) delete entry.floorId;
+  fs.writeFileSync(path.join(dir, 'bar.json'), JSON.stringify(old));
+  const { data } = new Store(path.join(dir, 'bar.json'));
+  assert.deepEqual(data.floors.map((f) => f.name), ['Prizemlje', '1. kat']);
+  assert.equal(data.tables[0].token, table.token);
+  assert.equal(data.tables[0].floorId, data.floors[0].id);
+  assert.equal(data.orders[0].floorId, data.floors[0].id);
+  assert.deepEqual(data.settings.colors, {});
+});
+
+test('backups carry floors and colours, and older ones still work', () => {
+  const { store } = barWithMenu();
+  store.updateTable({ id: store.data.tables[0].id, floorId: store.data.floors[1].id });
+  store.updateSettings({ colors: { background: '#FFEEDD', accent: '' } });
+  assert.deepEqual(store.data.settings.colors, { background: '#ffeedd' });
+  assert.throws(() => store.updateSettings({ colors: { accent: 'red; } body {' } }), /boja/);
+  const copy = JSON.parse(JSON.stringify(store.backup()));
+  const other = barWithMenu().store;
+  other.restore(copy);
+  assert.deepEqual([other.data.floors, other.data.tables, other.data.settings.colors], [store.data.floors, store.data.tables, { background: '#ffeedd' }]);
+  assert.throws(() => other.restore({ ...copy, tables: [{ ...copy.tables[0], floorId: 'x' }] }), /nije ispravna/);
+  const { floors, colors, ...older } = copy;
+  for (const t of older.tables) delete t.floorId;
+  other.restore(older);
+  assert.equal(other.data.tables[0].floorId, other.data.floors[0].id);
+});

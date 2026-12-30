@@ -163,10 +163,10 @@ async function checkOnce() {
 // ---------- Waiter window ----------
 
 function state() {
-  const { tables, categories, items, settings } = store.data;
+  const { floors, tables, categories, items, settings } = store.data;
   return {
     online: { ...online, installed: tunnel.installed() },
-    floor: FLOOR, categories, items, settings, connection,
+    floor: FLOOR, floors, categories, items, settings, connection,
     // The secret codes stay out of the window; it asks for a QR picture when it needs one.
     tables: tables.map(({ token, ...table }) => table),
     orders: store.openOrders().map(({ requestId, fingerprint, ...order }) => order)
@@ -183,6 +183,14 @@ function tableUrl(id) {
   if (!table) throw new UserError('Taj stol više ne postoji.');
   if (!connection.base) throw new UserError('QR kod bit će spreman kad u Postavkama uključite internetsko naručivanje.');
   return { name: table.name, url: `${connection.base}/t/${table.token}` };
+}
+
+// Which floor an order came from; null while the whole bar is on one floor.
+function floorOf(floorId) {
+  const { floors, tables } = store.data;
+  if (new Set(tables.filter((t) => t.token).map((t) => t.floorId)).size < 2) return null;
+  const floor = floors.find((f) => f.id === floorId);
+  return floor ? { name: floor.name, color: floor.color } : null;
 }
 
 const isSeen = () => Boolean(win && !win.isDestroyed() && win.isFocused() && visibleTab === 'orders');
@@ -210,9 +218,11 @@ const ACTIONS = {
     if (isSeen()) alerts.dismiss();
   },
   testAlert: () => alerts.notify({
-    test: true, tableName: 'Stol 1', customer: 'Proba', payment: 'card', items: [{ quantity: 2, name: 'Kava' }],
+    test: true, tableName: 'Stol 1', floor: floorOf(store.data.floors.at(-1).id), customer: 'Proba', payment: 'card', items: [{ quantity: 2, name: 'Kava' }],
   }, { test: true }),
   ready: () => state(),
+  saveFloor: (p) => store.saveFloor(p).id,
+  removeFloor: (p) => store.removeFloor(p),
   addTable: (p) => store.addTable(p).id,
   updateTable: (p) => { store.updateTable(p); },
   removeTable: (p) => store.removeTable(p),
@@ -265,7 +275,8 @@ const ACTIONS = {
   openGuestPage: (p) => shell.openExternal(tableUrl(p.id).url),
   acceptAddress: () => { store.updateSettings({ printedBase: '' }); },
   async saveCodes({ id }) {
-    const ids = id ? [id] : store.data.tables.filter((t) => t.token).map((t) => t.id);
+    // Floor by floor, so the printed sheets are easy to hand out.
+    const ids = id ? [id] : store.data.floors.flatMap((f) => store.data.tables.filter((t) => t.token && t.floorId === f.id).map((t) => t.id));
     if (!ids.length) throw new UserError('Najprije dodajte stol.');
     const cards = ids.map(tableUrl);
     const base = connection.base;
@@ -312,7 +323,7 @@ ipcMain.handle('bar:call', async (event, action, payload) => {
 function createWindow() {
   win = new BrowserWindow({
     width: 1360, height: 860, minWidth: 960, minHeight: 640,
-    backgroundColor: '#0a1a20', title: 'Bar Narudžbe',
+    backgroundColor: store.data.settings.colors.background || '#0a1a20', title: 'Bar Narudžbe',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true, sandbox: true, nodeIntegration: false, webviewTag: false,
@@ -373,7 +384,7 @@ app.whenReady().then(async () => {
     if (kind !== 'orders' && kind !== 'placed') return;
     alerts.keepOnly(new Set(store.openOrders().map((o) => o.id)));
     if (kind !== 'placed') return;
-    alerts.notify(result);
+    alerts.notify({ ...result, floor: floorOf(result.floorId) });
     if (!win.isDestroyed() && !win.isFocused()) win.flashFrame(true);
   });
   powerSaveBlocker.start('prevent-app-suspension'); // a sleeping computer can't take orders

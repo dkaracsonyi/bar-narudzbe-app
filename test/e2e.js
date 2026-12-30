@@ -22,6 +22,8 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: pa
   const browser = await chromium.launch();
   win.setDefaultTimeout(8000);
   const problems = [];
+  // A phone that lost its connection asks again every 8 seconds, which may fall into a planned interruption.
+  const forgive = (from, expected) => { problems.push(...problems.splice(from).filter((p) => !expected.test(p))); };
   win.on('pageerror', (e) => problems.push(`window: ${e.message}`));
   win.on('console', (m) => { if (m.type() === 'error') problems.push(`window: ${m.text()}`); });
   try {
@@ -56,6 +58,36 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: pa
       await win.waitForTimeout(100);
     }
     await win.waitForSelector('#table-panel img[src^="data:image/svg"]');
+    // One table moves upstairs, one is drawn there; the plan follows, and each floor shows only its own
+    const shown = () => win.locator('#tables .t text').allTextContents();
+    await win.locator('.t[aria-label="Prozor 2"]').click();
+    await win.selectOption('#table-panel select', { label: '1. kat' });
+    await win.waitForSelector('#floors button[aria-pressed=true]:has-text("1. kat")');
+    await win.waitForFunction(() => document.querySelectorAll('#tables .t').length === 1);
+    assert.deepEqual(await shown(), ['Prozor 2']);
+    await win.click('[data-add=long]');
+    await win.waitForSelector('#tables .t >> nth=1');
+    await win.fill('#table-name', 'Galerija');
+    await win.keyboard.press('Enter');
+    await win.waitForSelector('.t[aria-label="Galerija"]');
+    await shot(win, '02-first-floor');
+    // A floor with tables on it can't be deleted; an empty one can
+    await win.click('#floors button:has-text("Uredi kat")');
+    await win.click('#dialog button:has-text("Izbriši kat")');
+    await win.click('#dialog button[type=submit]');
+    await win.waitForSelector('#dialog .error:has-text("nije prazan")');
+    await win.click('#dialog button:has-text("Odustani")');
+    await win.click('#floors button:has-text("Dodaj kat")');
+    await win.fill('#dialog input', 'Terasa');
+    await win.click('#dialog button[type=submit]');
+    await win.waitForSelector('#floors button[aria-pressed=true]:has-text("Terasa")');
+    assert.ok(await win.isVisible('#floor-empty'));
+    await win.click('#floors button:has-text("Uredi kat")');
+    await win.click('#dialog button:has-text("Izbriši kat")');
+    await win.click('#dialog button[type=submit]');
+    await win.waitForFunction(() => document.querySelectorAll('#floors [data-floor]').length === 2);
+    await win.click('#floors button:has-text("Prizemlje")');
+    assert.equal((await shown()).length, 4);
     await shot(win, '02-floor');
     const saved = () => JSON.parse(fs.readFileSync(path.join(data, 'bar.json'), 'utf8'));
     const corner = saved().tables.find((t) => t.name === 'Kut');
@@ -156,6 +188,7 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: pa
     assert.deepEqual(placed, [true, true]);
     await card.waitForTimeout(500);
     assert.equal(await card.textContent('#table'), 'Kut');
+    assert.equal(await card.textContent('#floor'), 'Prizemlje');
     assert.equal(await card.textContent('#items'), '2× Pale ale (bez leda)');
     await shot(card, '11-notification');
     await Promise.all([card.waitForEvent('close'), card.click('#open').catch(() => {})]);
@@ -203,6 +236,13 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: pa
     await shot(win, '07-orders');
     const titles = () => win.locator('.ticket h2').allTextContents();
     assert.deepEqual(await titles(), ['Kut', 'Prozor 1', 'Dugi stol', 'Prozor 2']);
+    // Every ticket names its floor, and leads to the table on the right plan
+    assert.deepEqual(await win.locator('.ticket .floor:visible').allTextContents(), ['Prizemlje', 'Prizemlje', 'Prizemlje', '1. kat']);
+    await win.click('.ticket .floor:has-text("1. kat")');
+    await win.waitForSelector('.t.selected.waiting[aria-label^="Prozor 2"]');
+    assert.deepEqual(await win.locator('#floors [data-floor]').allTextContents(), ['Prizemlje3', '1. kat1']);
+    await shot(win, '08-upstairs-waiting');
+    await win.click('#tab-orders');
     await win.click('.ticket:first-child .actions .main');
     await win.waitForFunction(() => document.querySelectorAll('.ticket').length === 3);
     assert.deepEqual(await titles(), ['Prozor 1', 'Dugi stol', 'Prozor 2']);
@@ -249,6 +289,7 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: pa
     await win.click('#tab-settings');
     await win.click('button:has-text("Spremi kopiju")');
     await win.waitForSelector('#toast:has-text("kopija je spremljena")');
+    const beforeRemoval = problems.length;
     await win.evaluate((id) => window.bar.call('removeTable', { id }), saved().tables.find((t) => t.name === 'Kut').id);
     await phone.waitForSelector('text=Ovaj QR kod više ne vrijedi');
     await win.click('button:has-text("Vrati iz kopije")');
@@ -256,6 +297,7 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: pa
     await win.waitForSelector('#toast:has-text("Vraćeno iz kopije")');
     await phone.reload();
     await phone.waitForSelector('.item');
+    forgive(beforeRemoval, /^phone: .*404/);
     assert.equal(await phone.textContent('#table'), 'Kut');
 
     await win.click('#tab-floor');
@@ -277,6 +319,64 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: pa
     if (lan) await assert.rejects(fetch(`https://${lan}:${port}/ping`), (e) => ['ECONNREFUSED', 'UND_ERR_CONNECT_TIMEOUT'].includes(e.cause.code));
     await win.click('#tab-settings');
     await shot(win, '12-settings');
+
+    // Colours: shown while choosing, kept after, and the text stays readable on light ones
+    const look = () => win.evaluate(() => {
+      const css = (el) => getComputedStyle(document.querySelector(el));
+      return { text: css('body').color, button: css('#colors button').color, page: document.documentElement.style.getPropertyValue('--page') };
+    });
+    const pick = (key, value) => win.locator(`[data-color=${key}]`).evaluate((el, v) => {
+      el.value = v;
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    }, value);
+    for (const [key, value] of [['background', '#e9dfcf'], ['accent', '#7a1f3d'], ['flash', '#2060ff'], ['waiting', '#e0482f']]) {
+      await pick(key, value);
+      await win.waitForSelector(`#colors div:has(> label > [data-color=${key}]) .reset`);
+    }
+    assert.deepEqual(saved().settings.colors, { background: '#e9dfcf', accent: '#7a1f3d', flash: '#2060ff', waiting: '#e0482f' });
+    assert.equal((await look()).text, 'rgb(16, 32, 31)');
+    await win.locator('#colors').scrollIntoViewIfNeeded();
+    await shot(win, '18-colours');
+    await win.click('#tab-orders');
+    await win.waitForTimeout(500);
+    await shot(win, '19-light-orders');
+    await win.click('#tab-floor');
+    await shot(win, '20-light-floor');
+    await win.click('#tab-menu');
+    await shot(win, '21-light-menu');
+
+    // The flash uses its colour, and with the switch off there is none
+    await win.click('#tab-settings');
+    const again = app.waitForEvent('window', { predicate: async (w) => (await w.title()) === 'Bljesak' });
+    await win.click('button:has-text("Isprobaj")');
+    const blue = await again;
+    await win.waitForTimeout(600);
+    assert.match(await app.evaluate(async ({ BrowserWindow }) => {
+      const w = BrowserWindow.getAllWindows().find((x) => x.getTitle() === 'Bljesak');
+      const [b, g, r] = (await w.webContents.capturePage({ x: 4, y: 4, width: 4, height: 4 })).toBitmap();
+      return b > r + 40 && b > g ? 'blue' : `not blue: ${r} ${g} ${b}`;
+    }), /^blue$/);
+    const paleCard = app.windows().find((w) => w.url().endsWith('card.html'));
+    await shot(paleCard, '22-light-card');
+    await blue.waitForEvent('close');
+    await win.click('[aria-label="Bljesak zaslona"][role=switch] + i');
+    await win.click('button:has-text("Isprobaj")');
+    await win.waitForTimeout(700);
+    assert.ok(!(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().some((w) => w.getTitle() === 'Bljesak'))), 'switched off means no flash');
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.getTitle() === 'Nova narudžba')?.destroy());
+
+    await pick('panels', '#24304f');
+    await win.waitForSelector('#colors div:has(> label > [data-color=panels]) .reset');
+    await shot(win, '23-dark-panels');
+    await win.click('#tab-orders');
+    await win.waitForTimeout(500);
+    await shot(win, '24-dark-panels-orders');
+    await win.click('#tab-settings');
+    await win.click('button:has-text("Vrati sve početne boje")');
+    await win.waitForFunction(() => !document.documentElement.dataset.tone && !document.documentElement.getAttribute('style'));
+    assert.deepEqual(saved().settings.colors, {});
+    const beforeMove = problems.length;
     await win.selectOption('#settings select >> nth=0', 'wifi');
     await win.click('button:has-text("Spremi mrežu")');
     await win.waitForSelector('h1:has-text("Naručivanje preko Wi-Fija")');
@@ -308,11 +408,12 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: pa
     await back.waitForSelector('.item');
     assert.equal(await back.textContent('#table'), 'Kut');
 
-    assert.deepEqual(problems.filter((p) => !p.includes('ERR_INCOMPLETE_CHUNKED_ENCODING')), []);
+    forgive(beforeMove, /^phone: .*ERR_(INCOMPLETE_CHUNKED_ENCODING|CONNECTION_REFUSED)/);
+    assert.deepEqual(problems, []);
     console.log('End-to-end run passed');
   } catch (err) {
-    await shot(win, 'failure');
     console.error(err, problems);
+    await shot(win, 'failure').catch(() => {}); // the window may be gone by now
     process.exitCode = 1;
   } finally {
     await browser.close();

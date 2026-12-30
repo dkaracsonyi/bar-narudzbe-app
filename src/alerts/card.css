@@ -1,13 +1,21 @@
 @font-face { font-family: Familjen; src: url("../shared/font-latin-ext.woff2"); font-weight: 400 700; unicode-range: U+0100-02FF, U+1E00-1EFF, U+20A0-20AB, U+20AD-20CF; }
 @font-face { font-family: Familjen; src: url("../shared/font-latin.woff2"); font-weight: 400 700; unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+2000-206F, U+20AC, U+2122; }
+/* The same variables as the waiter's window; shared/theme.js fills them in when colours are changed. */
+:root { --text: #f2f8f7; --soft: #c6d8d8; --accent: #ffc24a; --on-accent: #14201f; --mark: #ffc24a; }
+:root[data-tone] { --soft: var(--text); }
+:root[data-tone=light] { --text: #10201f; }
+[hidden] { display: none !important; }
 * { box-sizing: border-box; margin: 0; }
 html, body { height: 100%; overflow: hidden; user-select: none; }
-button { width: 100%; height: 100%; display: flex; flex-direction: column; padding: 18px 22px 20px; border: 1px solid rgb(255 255 255 / .28); background: radial-gradient(90% 120% at 0 0, #1c7a6a, transparent), radial-gradient(80% 110% at 100% 100%, #7a4a1c, transparent), #16303f; color: #f2f8f7; font: 17px/1.35 Familjen, "Segoe UI", sans-serif; text-align: left; cursor: pointer; }
+button { width: 100%; height: 100%; display: flex; flex-direction: column; padding: 18px 22px 20px; border: 1px solid rgb(255 255 255 / .28); background: var(--page, radial-gradient(90% 120% at 0 0, #1c7a6a, transparent), radial-gradient(80% 110% at 100% 100%, #7a4a1c, transparent), #16303f); color: var(--text); font: 17px/1.35 Familjen, "Segoe UI", sans-serif; text-align: left; cursor: pointer; }
 button > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: none; }
-#title { color: #ffc24a; font-weight: 700; }
+#title { color: var(--mark); font-weight: 700; }
 #table { font-size: 34px; line-height: 1.2; letter-spacing: -.02em; }
-#customer { color: #c6d8d8; }
+#place { display: flex; align-items: center; gap: 12px; }
+#table { overflow: hidden; text-overflow: ellipsis; }
+#floor { flex: none; max-width: 55%; overflow: hidden; text-overflow: ellipsis; padding: 4px 14px; border-radius: 11px; font-size: 20px; }
+#customer { color: var(--soft); }
 #items { margin: 6px 0 auto; font-size: 18px; font-weight: 600; }
-.go { align-self: stretch; padding: 11px; border-radius: 14px; background: linear-gradient(#ffd27a, #ffb52e); color: #14201f; font-weight: 700; text-align: center; }
-button:hover .go { background: linear-gradient(#ffdc95, #ffc04a); }
-button:focus-visible { outline: 3px solid #ffc24a; outline-offset: -3px; }
+.go { align-self: stretch; padding: 11px; border-radius: 14px; background: linear-gradient(var(--accent-top, #ffd27a), var(--accent-low, #ffb52e)); color: var(--on-accent); font-weight: 700; text-align: center; }
+button:hover .go { filter: brightness(1.07); }
+button:focus-visible { outline: 3px solid var(--mark); outline-offset: -3px; }

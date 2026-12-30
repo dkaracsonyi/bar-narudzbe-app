@@ -12,7 +12,7 @@ To se radi samo jednom. Gosti ne trebaju ništa instalirati ni potvrđivati.
 
 ## Prva večer
 
-1. **Tlocrt**: dodajte stolove, povucite ih na mjesto i dajte im imena.
+1. **Tlocrt**: odaberite kat, dodajte stolove, povucite ih na mjesto i dajte im imena.
 2. **Cjenik**: dodajte artikle. Na mobitelima se pojavljuju odmah.
 3. **Postavke**: upišite ime bara.
 4. **Tlocrt → Spremi sve QR kodove**: isprintajte PDF i stavite po jedan kod na svaki stol. To napravite na kraju, jer kodovi sadrže internetsku adresu.
@@ -23,6 +23,16 @@ To se radi samo jednom. Gosti ne trebaju ništa instalirati ni potvrđivati.
 - **Stižem** (nije obavezno): gost na mobitelu vidi da je konobar na putu. **Gotovo** uklanja narudžbu s popisa.
 - **Otkaži** uklanja lažnu ili pogrešnu narudžbu. Ona se ne računa u promet.
 - Gosti mogu i pozvati konobara ili zatražiti račun. Pozivi čekaju u istom redu kao narudžbe i rade i kad su narudžbe pauzirane.
+
+## Katovi
+
+- Iznad tlocrta odaberite **Prizemlje** ili **1. kat**. Svaki kat ima svoj nacrt. **Dodaj kat** i **Uredi kat** služe za terasu, galeriju, drugo ime ili drugu boju.
+- Stol premještate na drugi kat tako da ga kliknete i desno promijenite **Kat**. Njegov QR kod ostaje isti.
+- Kad stolovi postoje na više katova, svaka narudžba i obavijest nosi ime i boju kata. Klik na kat u narudžbi pokazuje stol na tlocrtu, a broj uz ime kata koliko narudžbi ondje čeka.
+
+## Boje
+
+U **Postavke → Boje** birate boje pozadine, kartica, gumba, stolova i bljeska. **Vrati** vraća početnu boju. Izgled za goste se ne mijenja.
 
 ## Uvoz cjenika iz blagajne
 
@@ -36,7 +46,7 @@ Novi artikli se dodaju, a postojećima (po imenu) mijenja se cijena. Ništa se n
 ## Promet i sigurnosna kopija
 
 - **Promet** po danima zbraja gotove narudžbe, bez imena gostiju. Dan traje do 6 ujutro. Ne zamjenjuje blagajnu ni račune.
-- **Postavke → Sigurnosna kopija** sprema stolove, QR kodove, cjenik i promet. Na novom računalu isprintani kodovi rade samo ako i internetska adresa ostane ista; inače ih ponovno isprintajte.
+- **Postavke → Sigurnosna kopija** sprema katove, stolove, QR kodove, cjenik, boje i promet. Na novom računalu isprintani kodovi rade samo ako i internetska adresa ostane ista; inače ih ponovno isprintajte.
 
 ## Obavijesti o novim narudžbama
 

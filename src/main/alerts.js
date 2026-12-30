@@ -51,6 +51,7 @@ class Alerts {
     const latest = this.waiting.at(-1);
     return latest && {
       count: this.waiting.length, table: latest.tableName, customer: latest.customer, payment: latest.payment,
+      floor: latest.floor || null, colors: this.settings().colors,
       kind: latest.kind || 'order', note: latest.note || '',
       items: latest.items.map(({ quantity, name }) => ({ quantity, name })),
     };
@@ -67,7 +68,7 @@ class Alerts {
       width: CARD.width, height: CARD.height,
       x: area.x + area.width - CARD.width - CARD.margin, y: area.y + area.height - CARD.height - CARD.margin,
       frame: false, resizable: false, minimizable: false, maximizable: false, fullscreenable: false,
-      skipTaskbar: true, show: false, backgroundColor: '#16303f', title: 'Nova narudžba',
+      skipTaskbar: true, show: false, backgroundColor: this.settings().colors.background || '#16303f', title: 'Nova narudžba',
       webPreferences: { ...locked, preload: path.join(PAGES, 'preload.js'), backgroundThrottling: false },
     });
     this.card = card;
@@ -81,6 +82,7 @@ class Alerts {
   // Three slow pulses on every screen. Clicks pass straight through to the program below.
   flash() {
     if (this.flashes.length) return;
+    const { flash: color } = this.settings().colors;
     this.flashes = screen.getAllDisplays().map(({ bounds }) => {
       const win = new BrowserWindow({
         ...bounds, frame: false, transparent: true, hasShadow: false, resizable: false, focusable: false,
@@ -89,6 +91,7 @@ class Alerts {
       win.setIgnoreMouseEvents(true);
       win.setAlwaysOnTop(true, 'screen-saver');
       win.once('ready-to-show', () => { if (!win.isDestroyed()) win.showInactive(); });
+      if (color) win.webContents.once('dom-ready', () => { win.webContents.insertCSS(`:root { --flash: ${color} !important; }`).catch(console.error); });
       win.loadFile(path.join(PAGES, 'flash.html'));
       return win;
     });

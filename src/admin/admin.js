@@ -1,10 +1,11 @@
 'use strict';
-/* global formatMoney, bar, parseTable, guessColumns, toItems */
+/* global formatMoney, bar, parseTable, guessColumns, toItems, applyTheme, inkOn, DEFAULT_COLORS */
 const $ = (id) => document.getElementById(id);
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 let S = null; // latest state from the app
 let tab = null;
 let selectedTable = null;
+let selectedFloor = null;
 let selectedType = null;
 
 // Everything on screen is built from text nodes, so a guest's name can never become code.
@@ -140,6 +141,7 @@ function waited(order) {
 
 function ticket(order) {
   return h('article', { className: 'ticket', 'data-id': order.id, 'aria-label': `Narudžba ${order.number}` },
+    h('button', { className: 'floor', title: 'Prikaži stol na tlocrtu', hidden: true, onclick: () => showOnFloor(order) }),
     h('header', {},
       h('div', { className: 'top' }, h('h2', {}, order.tableName),
         order.kind === 'order' && h('button', { className: 'cancel danger', 'aria-label': `Otkaži narudžbu: ${order.tableName}, ${order.customer}`, onclick: () => finish(order, true) }, 'Otkaži')),
@@ -162,6 +164,23 @@ async function finish(order, cancelled = false) {
   } catch (err) { toast(err.message); }
 }
 
+// Naming the floor only helps once there are tables on more than one.
+const usesFloors = () => new Set(S.tables.filter((t) => t.shape !== 'fixture').map((t) => t.floorId)).size > 1;
+
+function paintFloor(el, floor) {
+  el.style.setProperty('--floor', floor.color);
+  el.style.setProperty('--on-floor', inkOn(floor.color));
+}
+
+function showOnFloor({ tableId }) {
+  const { orders, tables } = S;
+  selectedTable = tables.some((t) => t.id === tableId) ? tableId : null;
+  selectedFloor = orders.find((o) => o.tableId === tableId)?.floorId ?? selectedFloor;
+  show('floor');
+  renderFloor();
+  renderPanel();
+}
+
 function renderOrders() {
   const rail = $('rail');
   const before = new Map([...rail.children].map((el) => [el.dataset.id, el]));
@@ -174,6 +193,10 @@ function renderOrders() {
     let el = before.get(order.id);
     if (!el) { el = ticket(order); arrived.push(el); }
     el.querySelector('h2').textContent = order.tableName;
+    const floor = usesFloors() && S.floors.find((f) => f.id === order.floorId);
+    const band = el.querySelector('.floor');
+    band.hidden = !floor;
+    if (floor) { band.textContent = floor.name; paintFloor(band, floor); }
     el.querySelector('.coming').setAttribute('aria-pressed', Boolean(order.comingAt));
     el.classList.toggle('underway', Boolean(order.comingAt));
     if (rail.children[index] !== el) rail.insertBefore(el, rail.children[index] || null);
@@ -291,13 +314,18 @@ function renderFloor() {
       s('g', { id: 'tables' }));
   }
   if (selectedTable && !S.tables.some((t) => t.id === selectedTable)) selectedTable = null;
+  // The plan follows the selected table, also when it moves to another floor.
+  selectedFloor = S.tables.find((t) => t.id === selectedTable)?.floorId ?? selectedFloor;
+  if (!S.floors.some((f) => f.id === selectedFloor)) selectedFloor = S.floors[0].id;
+  renderFloors();
+  const here = S.tables.filter((t) => t.floorId === selectedFloor);
   if (!drag) {
     const focused = document.activeElement?.dataset?.table;
     const waiting = new Set(S.orders.map((o) => o.tableId));
     const layer = $('tables');
     layer.replaceChildren();
     // Fixtures first, so tables are drawn on top of them.
-    for (const t of [...S.tables].sort((a, b) => (b.shape === 'fixture') - (a.shape === 'fixture'))) {
+    for (const t of [...here].sort((a, b) => (b.shape === 'fixture') - (a.shape === 'fixture'))) {
       const label = s('text');
       label.textContent = t.name;
       const g = s('g', {
@@ -310,8 +338,50 @@ function renderFloor() {
       if (focused === t.id) g.focus();
     }
   }
-  $('floor-empty').hidden = S.tables.length > 0;
+  $('floor-empty').hidden = here.length > 0;
   $('save-all').disabled = !S.tables.some((t) => t.shape !== 'fixture');
+}
+
+function renderFloors() {
+  const focused = $('floors').contains(document.activeElement) ? document.activeElement.dataset.key : null;
+  const current = S.floors.find((f) => f.id === selectedFloor);
+  $('floors').replaceChildren(
+    ...S.floors.map((f) => {
+      const waiting = S.orders.filter((o) => o.floorId === f.id).length;
+      const button = h('button', {
+        'data-floor': f.id, 'data-key': f.id, 'aria-pressed': f.id === selectedFloor, onclick: () => { selectedTable = null; selectedFloor = f.id; renderFloor(); renderPanel(); },
+      }, f.name, waiting > 0 && h('b', { title: 'Na čekanju' }, String(waiting)));
+      paintFloor(button, f);
+      return button;
+    }),
+    h('button', { className: 'quiet', 'data-key': 'add', onclick: () => editFloor() }, 'Dodaj kat'),
+    h('button', { className: 'quiet', 'data-key': 'edit', 'aria-label': `Uredi kat: ${current.name}`, onclick: () => editFloor(current) }, 'Uredi kat'));
+  if (focused) $('floors').querySelector(`[data-key="${focused}"]`)?.focus();
+}
+
+function editFloor(floor) {
+  const name = h('input', { value: floor?.name || '', maxLength: 24, required: true });
+  const color = floor && h('input', { type: 'color', value: floor.color });
+  openForm({
+    title: floor ? 'Uredi kat' : 'Dodaj kat', button: floor ? 'Spremi' : 'Dodaj kat',
+    body: [
+      field('Ime', name, floor ? '' : 'Na primjer 2. kat, terasa ili galerija'),
+      floor && field('Boja', color, 'Istom su bojom označene narudžbe s ovog kata.'),
+      floor && S.floors.length > 1 && h('button', { type: 'button', className: 'danger', onclick: () => confirmRemoveFloor(floor) }, 'Izbriši kat'),
+    ].filter(Boolean),
+    submit: async () => {
+      const id = await call('saveFloor', { id: floor?.id, name: name.value, color: color?.value });
+      if (!floor) { selectedTable = null; selectedFloor = id; renderFloor(); renderPanel(); }
+    },
+  });
+}
+
+function confirmRemoveFloor(floor) {
+  $('dialog').close();
+  openForm({
+    title: `Izbrisati „${floor.name}“?`, button: 'Izbriši', danger: true,
+    body: [h('p', {}, 'Izbrisati se može samo prazan kat.')], submit: () => call('removeFloor', { id: floor.id }),
+  });
 }
 
 function selectTable(id) {
@@ -378,7 +448,7 @@ $('floor').addEventListener('keydown', (e) => {
 document.querySelector('.tools').addEventListener('click', async (e) => {
   const add = e.target.closest('[data-add]')?.dataset.add;
   if (add) {
-    const id = await run('addTable', { shape: add });
+    const id = await run('addTable', { shape: add, floorId: selectedFloor });
     if (id) { selectTable(id); $('table-name')?.select(); }
   } else if (e.target.id === 'save-all') saveCodes();
 });
@@ -399,7 +469,7 @@ let panelKey = '';
 function renderPanel() {
   const t = S.tables.find((x) => x.id === selectedTable);
   // Rebuild only when something shown here changed, so typing isn't interrupted.
-  const key = JSON.stringify([t?.id, t?.name, S.connection.base]);
+  const key = JSON.stringify([t?.id, t?.name, t?.floorId, S.floors, S.connection.base]);
   if (key === panelKey) return;
   panelKey = key;
   const panel = $('table-panel');
@@ -415,7 +485,9 @@ function renderPanel() {
       try { await call('updateTable', { id: t.id, name: name.value }); } catch (err) { name.value = t.name; toast(err.message); }
     },
   });
-  const parts = [field('Ime', name)];
+  const floor = h('select', { onchange: () => run('updateTable', { id: t.id, floorId: floor.value }) },
+    S.floors.map((f) => h('option', { value: f.id, selected: f.id === t.floorId }, f.name)));
+  const parts = [field('Ime', name), S.floors.length > 1 && field('Kat', floor)].filter(Boolean);
   if (t.shape !== 'fixture') {
     const image = h('img', { alt: `QR kod: ${t.name}` });
     const problem = h('p', { className: 'muted', hidden: true });
@@ -673,8 +745,9 @@ function renderSettings() {
           run('testAlert');
         },
       }, 'Isprobaj')),
+    h('div', { id: 'colors' }),
     h('div', {}, h('h1', {}, 'Sigurnosna kopija'),
-      h('p', { className: 'muted' }, 'Datoteka sadrži stolove s njihovim QR kodovima, cjenik i promet po danima. Spremite je na USB ili u oblak i ne dijelite je s gostima.'),
+      h('p', { className: 'muted' }, 'Datoteka sadrži katove i stolove s njihovim QR kodovima, cjenik, boje i promet po danima. Spremite je na USB ili u oblak i ne dijelite je s gostima.'),
       h('div', { className: 'row' },
         h('button', { className: 'main', onclick: async () => { if (await run('saveBackup')) toast('Sigurnosna kopija je spremljena.'); } }, 'Spremi kopiju'),
         h('button', {
@@ -694,7 +767,34 @@ function renderSettings() {
       field('Kako se gosti povezuju', mode, 'Preko Wi-Fija mobiteli prvi put prikažu sigurnosno upozorenje. Nakon promjene treba ponovno isprintati QR kodove.'),
       lanField,
       field('Port', port, 'Promijenite ga samo ako aplikacija javi da je zauzet.'), h('button', { className: 'main' }, 'Spremi mrežu')));
+  $('colors').replaceChildren(...colorSettings());
   renderConnection();
+}
+
+const COLOR_NAMES = {
+  background: 'Pozadina', panels: 'Kartice i okviri', accent: 'Glavni gumbi i istaknuto', table: 'Stolovi na tlocrtu',
+  waiting: 'Stol s narudžbom na čekanju', late: 'Oznaka za dugo čekanje', flash: 'Bljesak zaslona',
+};
+
+function colorSettings() {
+  const { colors } = S.settings;
+  const save = async (next) => {
+    await run('updateSettings', { colors: next });
+    $('colors').replaceChildren(...colorSettings());
+  };
+  return [
+    h('h1', {}, 'Boje'),
+    h('p', { className: 'muted' }, 'Mijenjaju se samo ova aplikacija i njezine obavijesti. Gosti uvijek vide isti izgled. Boja teksta prilagođava se sama da ostane čitljiva, a boju kata mijenjate u tlocrtu.'),
+    h('div', { className: 'colors' }, Object.entries(COLOR_NAMES).map(([key, label]) => h('div', {},
+      h('label', {}, h('input', {
+        type: 'color', value: colors[key] || DEFAULT_COLORS[key], 'data-color': key,
+        // Shown at once while choosing, saved when the picker closes.
+        oninput: (e) => applyTheme({ ...S.settings.colors, [key]: e.target.value }),
+        onchange: (e) => save({ ...S.settings.colors, [key]: e.target.value }),
+      }), label),
+      colors[key] && h('button', { className: 'reset', 'aria-label': `Vrati početnu boju: ${label}`, onclick: () => save({ ...S.settings.colors, [key]: '' }) }, 'Vrati')))),
+    Object.keys(colors).length > 0 && h('button', { onclick: () => save({}) }, 'Vrati sve početne boje'),
+  ].filter(Boolean);
 }
 
 const STEPS = {
@@ -752,8 +852,11 @@ function renderConnection() {
 
 // ---------- Start ----------
 
+let themeKey = '';
 function update(next) {
   S = next;
+  const theme = JSON.stringify(S.settings.colors);
+  if (theme !== themeKey) { themeKey = theme; applyTheme(S.settings.colors); }
   if (!tab) show(S.tables.length ? 'orders' : 'floor');
   renderHeader();
   renderOrders();

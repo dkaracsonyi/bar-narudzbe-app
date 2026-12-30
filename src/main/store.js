@@ -8,10 +8,25 @@ const { UserError, text, int, oneOf, bool } = require('./validate');
 const FLOOR = { width: 1200, height: 760 };
 const LIMITS = {
   lines: 30, quantity: 20, openPerTable: 12, openTotal: 300,
-  tables: 150, categories: 60, items: 1000, note: 140,
+  tables: 150, floors: 8, categories: 60, items: 1000, note: 140,
 };
 const KEEP_DONE_MS = 24 * 60 * 60 * 1000;
 const SIZES = { round: [100, 100], square: [100, 100], long: [200, 100], fixture: [320, 60] };
+
+// Easy to tell apart, and none is close to the amber that marks waiting orders.
+const FLOOR_COLORS = ['#4fd1b0', '#b79bff', '#ff9d7a', '#7ab8ff', '#f49ac8', '#b9d86a', '#d8c3a5', '#9fb4c4'];
+const COLORS = ['background', 'panels', 'accent', 'table', 'waiting', 'late', 'flash'];
+
+function color(value, label) {
+  if (typeof value !== 'string' || !/^#[0-9a-f]{6}$/i.test(value)) throw new UserError(`Polje „${label}“ nije ispravna boja.`);
+  return value.toLowerCase();
+}
+
+// Only the colours someone changed are kept; an empty value goes back to the original.
+function palette(value) {
+  if (!value || typeof value !== 'object') throw new UserError('Boje nisu ispravne.');
+  return Object.fromEntries(COLORS.filter((name) => value[name]).map((name) => [name, color(value[name], 'Boja')]));
+}
 
 // A bar's day runs past midnight: until six in the morning it still counts as the evening before.
 const DAY_STARTS_AT = 6;
@@ -29,8 +44,9 @@ const newToken = () => crypto.randomBytes(16).toString('base64url');
 
 function defaults() {
   return {
-    version: 3,
+    version: 4,
     nextOrderNumber: 1,
+    floors: ['Prizemlje', '1. kat'].map((name, i) => ({ id: id(), name, color: FLOOR_COLORS[i] })),
     tables: [],
     categories: ['Topli napitci', 'Gazirana pića', 'Piva', 'Vina', 'Žestoka pića'].map((name) => ({ id: id(), name })),
     items: [],
@@ -38,14 +54,22 @@ function defaults() {
     days: [], // totals only, never names of guests
     settings: {
       barName: 'Moj bar', currency: 'EUR', accepting: true, sound: true, flash: true, popup: true,
-      port: 8443, mode: 'online', lanAddress: '', publicUrl: '', printedBase: '',
+      port: 8443, mode: 'online', lanAddress: '', publicUrl: '', printedBase: '', colors: {},
     },
   };
 }
 
 // Version 1 was in English: rename what it created itself, never what someone typed.
 function upgrade(data) {
-  const next = translate(data);
+  const next = totals(translate(data));
+  if (next.version >= 4) return next;
+  // Version 3 had a single floor plan: everything on it starts out on the ground floor.
+  for (const t of next.tables) t.floorId = next.floors[0].id;
+  for (const o of next.orders) o.floorId = next.floors[0].id;
+  return { ...next, version: 4 };
+}
+
+function totals(next) {
   if (next.version >= 3) return next;
   // Version 2 had no daily totals: start them from the finished orders that are still here.
   for (const o of next.orders) {
@@ -167,9 +191,34 @@ class Store extends EventEmitter {
     return this.data.tables.find((t) => t.token === token) || null;
   }
 
-  addTable({ shape }) {
+  saveFloor({ id: floorId, name, color: picked }) {
+    const clean = text(name, 'Ime kata', { max: 24 });
+    if (picked !== undefined) color(picked, 'Boja');
+    return this.#change('tables', (d) => {
+      this.#uniqueName('floors', clean, 'Kat', floorId);
+      if (floorId) return Object.assign(this.#find('floors', floorId, 'Taj kat'), { name: clean }, picked && { color: picked.toLowerCase() });
+      if (d.floors.length >= LIMITS.floors) throw new UserError(`Može biti najviše ${LIMITS.floors} katova.`);
+      const unused = FLOOR_COLORS.find((c) => !d.floors.some((f) => f.color === c)) || FLOOR_COLORS[0];
+      const floor = { id: id(), name: clean, color: picked?.toLowerCase() || unused };
+      d.floors.push(floor);
+      return floor;
+    });
+  }
+
+  removeFloor({ id: floorId }) {
+    this.#change('tables', (d) => {
+      const floor = this.#find('floors', floorId, 'Taj kat');
+      if (d.floors.length === 1) throw new UserError('Mora ostati barem jedan kat.');
+      // Deleting tables would silently kill their printed codes, so that stays a separate step.
+      if (d.tables.some((t) => t.floorId === floorId)) throw new UserError(`„${floor.name}“ nije prazan. Najprije premjestite ili izbrišite sve što je na njemu.`);
+      d.floors = d.floors.filter((f) => f.id !== floorId);
+    });
+  }
+
+  addTable({ shape, floorId = this.data.floors[0].id }) {
     oneOf(shape, 'Oblik', Object.keys(SIZES));
     return this.#change('tables', (d) => {
+      this.#find('floors', floorId, 'Taj kat');
       if (d.tables.length >= LIMITS.tables) throw new UserError('Tlocrt je pun.');
       const [w, h] = SIZES[shape];
       const isTable = shape !== 'fixture';
@@ -179,17 +228,18 @@ class Store extends EventEmitter {
         while (d.tables.some((t) => t.name.toLocaleLowerCase() === `stol ${n}`)) n++;
         name = `Stol ${n}`;
       }
-      const table = { id: id(), name, shape, ...this.#freeSpot(w, h), w, h, token: isTable ? newToken() : null };
+      const table = { id: id(), name, shape, floorId, ...this.#freeSpot(floorId, w, h), w, h, token: isTable ? newToken() : null };
       d.tables.push(table);
       return table;
     });
   }
 
-  #freeSpot(w, h) {
+  #freeSpot(floorId, w, h) {
+    const others = this.data.tables.filter((t) => t.floorId === floorId);
     const gap = 20;
     for (let y = 40; y + h <= FLOOR.height - 20; y += 20) {
       for (let x = 40; x + w <= FLOOR.width - 20; x += 20) {
-        const clash = this.data.tables.some((t) =>
+        const clash = others.some((t) =>
           x < t.x + t.w + gap && x + w + gap > t.x && y < t.y + t.h + gap && y + h + gap > t.y);
         if (!clash) return { x, y };
       }
@@ -197,7 +247,7 @@ class Store extends EventEmitter {
     return { x: 40, y: 40 };
   }
 
-  updateTable({ id: tableId, name, x, y, w, h }) {
+  updateTable({ id: tableId, name, floorId, x, y, w, h }) {
     return this.#change('tables', (d) => {
       const table = this.#find('tables', tableId, 'Taj stol');
       if (name !== undefined) {
@@ -205,6 +255,11 @@ class Store extends EventEmitter {
         if (table.token) this.#uniqueName('tables', clean, 'Stol', tableId);
         table.name = clean;
         for (const o of d.orders) if (o.tableId === tableId) o.tableName = clean;
+      }
+      if (floorId !== undefined && floorId !== table.floorId) {
+        this.#find('floors', floorId, 'Taj kat');
+        Object.assign(table, this.#freeSpot(floorId, table.w, table.h), { floorId });
+        for (const o of d.orders) if (o.tableId === tableId) o.floorId = floorId;
       }
       if (w !== undefined) table.w = int(w, 'Širina', 60, FLOOR.width);
       if (h !== undefined) table.h = int(h, 'Visina', 40, FLOOR.height);
@@ -361,7 +416,7 @@ class Store extends EventEmitter {
     const order = this.#change('placed', (d) => {
       const created = {
         id: id(), kind: 'order', note, comingAt: null, cancelled: false, number: d.nextOrderNumber++, requestId: input.requestId, fingerprint,
-        tableId: table.id, tableName: table.name, customer, payment, items: lines,
+        tableId: table.id, tableName: table.name, floorId: table.floorId, customer, payment, items: lines,
         total: lines.reduce((sum, l) => sum + l.price * l.quantity, 0),
         createdAt: this.now(), doneAt: null,
       };
@@ -383,7 +438,7 @@ class Store extends EventEmitter {
     const order = this.#change('placed', (d) => {
       const created = {
         id: id(), kind, note: '', comingAt: null, cancelled: false, number: d.nextOrderNumber++, requestId: input.requestId, fingerprint: '',
-        tableId: table.id, tableName: table.name, customer: '', payment, items: [], total: 0, createdAt: this.now(), doneAt: null,
+        tableId: table.id, tableName: table.name, floorId: table.floorId, customer: '', payment, items: [], total: 0, createdAt: this.now(), doneAt: null,
       };
       d.orders.push(created);
       return created;
@@ -480,8 +535,8 @@ class Store extends EventEmitter {
   }
 
   backup() {
-    const { tables, categories, items, days, settings: { barName, currency } } = this.data;
-    return { app: 'bar-narudzbe', format: 1, savedAt: new Date(this.now()).toISOString(), barName, currency, tables, categories, items, days };
+    const { tables, categories, items, days, floors, settings: { barName, currency, colors } } = this.data;
+    return { app: 'bar-narudzbe', format: 1, savedAt: new Date(this.now()).toISOString(), barName, currency, colors, floors, tables, categories, items, days };
   }
 
   // Everything in the file is checked before anything here is replaced. Waiting orders stay.
@@ -502,11 +557,18 @@ class Store extends EventEmitter {
         description: text(i.description ?? '', 'Opis', { max: 160, required: false }), price: int(i.price, 'Cijena', 0, 100_000_000),
       };
     });
+    // Copies made before there were floors hold one plan: the ground floor.
+    const floors = file.floors === undefined ? defaults().floors
+      : list(file.floors, LIMITS.floors).map((f) => ({ id: key(f?.id), name: text(f.name, 'Ime kata', { max: 24 }), color: color(f.color, 'Boja') }));
+    if (!floors.length) throw bad();
+    const colors = file.colors === undefined ? this.data.settings.colors : palette(file.colors);
     const tables = list(file.tables, LIMITS.tables).map((t) => {
       const shape = oneOf(t?.shape, 'Oblik', Object.keys(SIZES));
+      const floorId = file.floors === undefined ? floors[0].id : t.floorId;
+      if (!floors.some((f) => f.id === floorId)) throw bad();
       if (shape === 'fixture' ? t.token !== null : !/^[\w-]{22}$/.test(t.token)) throw bad();
       return {
-        id: key(t.id), name: text(t.name, 'Ime stola', { max: 24 }), shape, token: t.token,
+        id: key(t.id), name: text(t.name, 'Ime stola', { max: 24 }), shape, floorId, token: t.token,
         x: int(t.x, 'Položaj', 0, FLOOR.width), y: int(t.y, 'Položaj', 0, FLOOR.height),
         w: int(t.w, 'Širina', 60, FLOOR.width), h: int(t.h, 'Visina', 40, FLOOR.height),
       };
@@ -518,7 +580,7 @@ class Store extends EventEmitter {
         items: list(d.items, 5000).map((i) => ({ name: text(i?.name, 'Ime artikla', { max: 60 }), quantity: amount(i.quantity), total: amount(i.total) })),
       };
     });
-    for (const l of [categories, items, tables]) unique(l.map((e) => e.id));
+    for (const l of [categories, items, tables, floors]) unique(l.map((e) => e.id));
     unique(tables.filter((t) => t.token).map((t) => t.token));
     unique(days.map((d) => d.date));
     const barName = text(file.barName, 'Ime bara', { max: 40 });
@@ -526,8 +588,10 @@ class Store extends EventEmitter {
 
     try { fs.copyFileSync(this.file, `${this.file}.before-restore`); } catch (err) { if (err.code !== 'ENOENT') throw err; }
     this.#change('tables', (d) => {
-      Object.assign(d, { categories, items, tables, days: days.sort((a, b) => (a.date < b.date ? -1 : 1)) });
-      Object.assign(d.settings, { barName, currency: file.currency });
+      Object.assign(d, { categories, items, floors, tables, days: days.sort((a, b) => (a.date < b.date ? -1 : 1)) });
+      Object.assign(d.settings, { barName, currency: file.currency, colors });
+      // Waiting orders follow their table to the floor it is on now.
+      for (const o of d.orders) o.floorId = tables.find((t) => t.id === o.tableId)?.floorId ?? o.floorId;
     });
     return { tables: tables.filter((t) => t.token).length, items: items.length };
   }
@@ -553,6 +617,7 @@ class Store extends EventEmitter {
     if ('sound' in patch) clean.sound = bool(patch.sound, 'Zvuk');
     if ('flash' in patch) clean.flash = bool(patch.flash, 'Bljesak');
     if ('popup' in patch) clean.popup = bool(patch.popup, 'Obavijest');
+    if ('colors' in patch) clean.colors = palette(patch.colors);
     if ('port' in patch) clean.port = int(patch.port, 'Vrata (port)', 1024, 65535);
     if ('mode' in patch) clean.mode = oneOf(patch.mode, 'Način povezivanja', ['online', 'wifi']);
     if ('lanAddress' in patch) {
